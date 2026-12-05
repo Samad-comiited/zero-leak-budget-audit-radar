@@ -1,6 +1,8 @@
-const CATEGORY_LIMITS = { Travel: 18000000, Meals: 9500000, Supplies: 8500000, Software: 12000000, Wellness: 6000000, Other: 5000000 };
-const state = { transactions: [], section: 'overview', user: null, budgetPaise: 0, database: false };
+const state = { transactions: [], section: 'overview', user: null, budgetPaise: 0, database: false, categoryLimits: {}, receipt: null };
 function money(paise){ const sign = paise < 0 ? '-' : ''; return `${sign}₹${Math.abs(Math.round(paise || 0) / 100).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2})}`; }
+function displayReason(reason) {
+  return reason.replace(/(\d+) paise\b/g, (_, amount) => money(Number(amount)));
+}
 function dateLabel(value){ return new Date(`${value}T00:00:00`).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}); }
 function escapeHtml(value){ return String(value ?? '').replace(/[&<>'"]/g, (char)=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char])); }
 function balances(){ const approved = state.transactions.filter(t=>t.status==='approved'); const disputed = state.transactions.filter(t=>t.status==='disputed'); return { approved, disputed, approvedPaise:approved.reduce((s,t)=>s+t.amountPaise,0), disputedPaise:disputed.reduce((s,t)=>s+t.amountPaise,0) }; }
@@ -27,6 +29,7 @@ function openClaim() {
   const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
   document.getElementById('claimDate').value = localDate.toISOString().slice(0, 10);
   showError('claimError');
+  showClaimLimits();
   document.getElementById('claimDialog').showModal();
 }
 function closeClaim(){ document.getElementById('claimDialog').close(); }
@@ -41,6 +44,7 @@ function renderMetrics() {
     : disputed.length + ' claims need review.';
 
   document.getElementById('overviewSummary').textContent = disputed.length ? summary : state.transactions.length ? 'No claims in dispute.' : 'Add your first claim to start auditing.';
+  document.getElementById('rulesBudget').textContent = 'Workspace total budget: ' + money(state.budgetPaise) + '.';
   document.getElementById('availableBudget').textContent = money(state.budgetPaise - approvedPaise);
   document.getElementById('budgetDelta').textContent = 'from ' + money(state.budgetPaise) + ' total budget';
   document.getElementById('approvedClaims').textContent = approved.length;
@@ -57,7 +61,7 @@ function renderMetrics() {
 const chartPeriod = document.getElementById('periodSelect');
 
 function renderChart() {
-  const totals = new Map(Object.keys(CATEGORY_LIMITS).map((category) => [category, 0]));
+  const totals = new Map(Object.keys(state.categoryLimits).map((category) => [category, 0]));
   const month = new Date();
   month.setDate(1);
   if (chartPeriod.value === 'last') month.setMonth(month.getMonth() - 1);
@@ -86,13 +90,55 @@ function renderChart() {
 chartPeriod.addEventListener('change', renderChart);
 function statusBadge(t){ return `<span class="status-label ${t.status}"><span class="status-dot ${t.status==='approved'?'green':''}"></span>${t.status==='approved'?'Approved':'In dispute'}</span>`; }
 function renderTables(){ const recent=[...state.transactions].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,5); document.getElementById('recentTable').innerHTML=recent.map(t=>`<tr><td><span class="claim-name">${t.id}</span><span class="claim-date">${dateLabel(t.date)}</span></td><td class="merchant-name">${escapeHtml(t.merchant)}</td><td>${escapeHtml(t.category)}</td><td class="ref-code">${escapeHtml(t.reference)}</td><td><strong>${money(t.amountPaise)}</strong></td><td>${statusBadge(t)}</td></tr>`).join('') || `<tr><td colspan="6" class="empty-state">No claims yet.</td></tr>`; const q=(document.getElementById('transactionSearch')?.value||'').toLowerCase(); const sf=document.getElementById('statusFilter')?.value||'all'; const cf=document.getElementById('categoryFilter')?.value||'all'; const rows=state.transactions.filter(t=>(sf==='all'||t.status===sf)&&(cf==='all'||t.category===cf)&&`${t.merchant} ${t.reference} ${t.id}`.toLowerCase().includes(q)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)); document.getElementById('transactionsTable').innerHTML=rows.map(t=>`<tr><td><span class="claim-name">${t.id}</span><span class="claim-date">${dateLabel(t.date)}</span></td><td class="merchant-name">${escapeHtml(t.merchant)}</td><td>${escapeHtml(t.category)}</td><td class="ref-code">${escapeHtml(t.reference)}</td><td><strong>${money(t.amountPaise)}</strong></td><td>${statusBadge(t)}</td></tr>`).join('') || `<tr><td colspan="6" class="empty-state">No claims match your filters.</td></tr>`; }
-function renderRadar(){ const disputed=balances().disputed; document.getElementById('signalCountLabel').textContent=disputed.length; const list=document.getElementById('signalList'); list.innerHTML=disputed.length?disputed.map(t=>`<div class="signal-item"><div class="signal-icon red">!</div><div><strong>${escapeHtml(t.merchant)} · ${escapeHtml(t.id)}</strong><p>${escapeHtml(t.auditReasons[0]||'Manual review required')}</p></div><span class="score">${t.riskScore} risk</span></div>`).join(''):`<div class="empty-state">No active signals. The radar is clear.</div>`; }
-function renderVault(){ const disputed=balances().disputed; document.getElementById('vaultTotal').textContent=money(balances().disputedPaise); document.getElementById('vaultGrid').innerHTML=disputed.length?disputed.map(t=>`<article class="vault-card"><span class="status-label disputed">● Quarantined</span><h3>${escapeHtml(t.merchant)}</h3><div class="vault-amount">${money(t.amountPaise)}</div><p class="claim-date">${t.id} · ${dateLabel(t.date)} · ${escapeHtml(t.reference)}</p><ul class="reason-list">${t.auditReasons.map(r=>`<li>${escapeHtml(r)}</li>`).join('')}</ul><div class="vault-meta"><span>Risk score</span><strong>${t.riskScore}/100</strong></div></article>`).join(''):`<div class="surface-card empty-state">Your disputed vault is empty. Clean submissions appear in the approved ledger.</div>`; }
-function renderReports(){ const b=balances(); const rate=state.transactions.length?Math.round((b.approved.length/state.transactions.length)*100):0; document.getElementById('approvalRate').textContent=state.transactions.length?`${rate}%`:'—'; document.getElementById('approvalProgress').style.width=`${rate}%`; document.getElementById('protectedValue').textContent=money(b.disputedPaise); document.getElementById('reportCategories').innerHTML=Object.entries(CATEGORY_LIMITS).map(([cat,limit])=>{const total=b.approved.filter(t=>t.category===cat).reduce((s,t)=>s+t.amountPaise,0);return `<div class="report-category"><span>${cat}</span><div class="report-track"><i style="width:${Math.min(100,(total/limit)*100)}%"></i></div><strong>${Math.round((total/limit)*100)}%</strong></div>`}).join(''); document.getElementById('reportTable').innerHTML=[...state.transactions].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(t=>`<tr><td>${new Date(t.createdAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td><strong>${t.id}</strong> · ${escapeHtml(t.merchant)}</td><td>${statusBadge(t)}</td><td>${t.auditReasons.length}</td></tr>`).join(''); }
-function renderFilters(){ const select=document.getElementById('categoryFilter'); const current=select.value; select.innerHTML='<option value="all">All categories</option>'+Object.keys(CATEGORY_LIMITS).map(c=>`<option>${c}</option>`).join(''); select.value=current||'all'; }
+function renderRadar() {
+  const disputed = balances().disputed;
+  element('signalCountLabel').textContent = disputed.length;
+  const list = element('signalList');
+  list.innerHTML = disputed.length ? disputed.map((claim) =>
+    '<div class="signal-item"><div class="signal-icon red">!</div><div><strong>' +
+      escapeHtml(claim.merchant) + '</strong><p>' + escapeHtml(claim.auditReasons.map(displayReason).join(' · ')) +
+      '</p></div><span class="score">' + claim.riskScore + ' risk</span></div>'
+  ).join('') : '<div class="empty-state">No active signals. The radar is clear.</div>';
+
+  const visibleSignals = disputed.slice(0, 18);
+  for (const field of document.querySelectorAll('.radar-blips')) {
+    field.replaceChildren(...visibleSignals.map((claim, index) => {
+      const angle = index * 2.4 - .65;
+      const radius = 23 + (index % 3) * 7;
+      const point = document.createElement('span');
+      point.className = claim.auditReasons.length > 1 ? 'radar-blip multiple' : 'radar-blip';
+      point.style.left = (50 + Math.cos(angle) * radius) + '%';
+      point.style.top = (50 + Math.sin(angle) * radius) + '%';
+      return point;
+    }));
+  }
+}
+function renderVault(){ const disputed=balances().disputed; document.getElementById('vaultTotal').textContent=money(balances().disputedPaise); document.getElementById('vaultGrid').innerHTML=disputed.length?disputed.map(t=>`<article class="vault-card"><span class="status-label disputed">● Quarantined</span><h3>${escapeHtml(t.merchant)}</h3><div class="vault-amount">${money(t.amountPaise)}</div><p class="claim-date">${t.id} · ${dateLabel(t.date)} · ${escapeHtml(t.reference)}</p><ul class="reason-list">${t.auditReasons.map(r=>`<li>${escapeHtml(displayReason(r))}</li>`).join('')}</ul><div class="vault-meta"><span>Risk score</span><strong>${t.riskScore}/100</strong></div></article>`).join(''):`<div class="surface-card empty-state">Your disputed vault is empty. Clean submissions appear in the approved ledger.</div>`; }
+function renderReports(){ const b=balances(); const rate=state.transactions.length?Math.round((b.approved.length/state.transactions.length)*100):0; document.getElementById('approvalRate').textContent=state.transactions.length?`${rate}%`:'—'; document.getElementById('approvalProgress').style.width=`${rate}%`; document.getElementById('protectedValue').textContent=money(b.disputedPaise); document.getElementById('reportCategories').innerHTML=Object.entries(state.categoryLimits).map(([cat,limit])=>{const total=b.approved.filter(t=>t.category===cat).reduce((s,t)=>s+t.amountPaise,0);return `<div class="report-category"><span>${cat}</span><div class="report-track"><i style="width:${Math.min(100,(total/limit)*100)}%"></i></div><strong>${Math.round((total/limit)*100)}%</strong></div>`}).join(''); document.getElementById('reportTable').innerHTML=[...state.transactions].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(t=>`<tr><td>${new Date(t.createdAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td><strong>${t.id}</strong> · ${escapeHtml(t.merchant)}</td><td>${statusBadge(t)}</td><td>${t.auditReasons.length}</td></tr>`).join(''); }
+function renderFilters(){ const select=document.getElementById('categoryFilter'); const current=select.value; select.innerHTML='<option value="all">All categories</option>'+Object.keys(state.categoryLimits).map(c=>`<option>${c}</option>`).join(''); select.value=current||'all'; }
 function parseLocal(text){ const amount=text.match(/(?:₹|INR|amount\s*[:=-]?)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1] || text.match(/\b([\d,]+\.\d{2})\b/)?.[1] || ''; const date=text.match(/\b(20\d{2}[-/]\d{2}[-/]\d{2})\b/)?.[1]?.replaceAll('/','-') || ''; const reference=text.match(/(?:upi\s*(?:ref|reference)?|ref(?:erence)?)\s*[:#-]?\s*([a-z0-9-]{5,})/i)?.[1] || ''; const lines=text.split(/\n+/).map(x=>x.trim()).filter(Boolean); const merchant=lines.find(x=>!/(date|amount|upi|ref|inr|₹|receipt)/i.test(x)) || ''; return {merchant,amount,date,reference,category:'Other',confidence:0.72}; }
-function showExtraction(fields,status){ document.getElementById('extractionStatus').textContent=status; document.getElementById('extractionStatus').className=`status-label ${status==='Ready'?'approved':'neutral'}`; const entries=[['Merchant',fields.merchant||'Not found'],['Amount',fields.amount?`₹${fields.amount}`:'Not found'],['Date',fields.date||'Not found'],['Reference',fields.reference||'Not found'],['Category',fields.category||'Other'],['Confidence',fields.confidence?`${Math.round(Number(fields.confidence)*100)}%`:'—']]; document.getElementById('extractedFields').innerHTML=entries.map(([k,v])=>`<div class="extracted-field"><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join(''); }
-async function aiParse(){ const text=document.getElementById('receiptText').value.trim(); if(!text)return showToast('Paste receipt text first.','warning'); showToast('Sending receipt text to the configured server AI…'); try{const res=await fetch('/api/receipt-intelligence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});const data=await res.json();if(!data.available){showExtraction(parseLocal(text),'Local fallback');return showToast(data.message,'warning')}showExtraction(data.fields,'Ready');showToast('Groq returned candidate fields. Run the audit before saving.')}catch(error){showExtraction(parseLocal(text),'Local fallback');showToast('AI unavailable; local parser completed the extraction.','warning')} }
+function showExtraction(fields,status){ state.receipt=fields; element('useReceipt').classList.remove('hidden'); document.getElementById('extractionStatus').textContent=status; document.getElementById('extractionStatus').className=`status-label ${status==='Ready'?'approved':'neutral'}`; const entries=[['Merchant',fields.merchant||'Not found'],['Amount',fields.amount?`₹${fields.amount}`:'Not found'],['Date',fields.date||'Not found'],['Reference',fields.reference||'Not found'],['Category',fields.category||'Other'],['Confidence',fields.confidence?`${Math.round(Number(fields.confidence)*100)}%`:'—']]; document.getElementById('extractedFields').innerHTML=entries.map(([k,v])=>`<div class="extracted-field"><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join(''); }
+async function aiParse() {
+  const text = element('receiptText').value.trim();
+  if (!text) return showToast('Paste receipt text first.', 'warning');
+  const button = element('aiParse');
+  button.disabled = true;
+  try {
+    const data = await api('/api/receipt-intelligence', { method: 'POST', body: { text } });
+    if (data.available) {
+      showExtraction(data.fields, 'Ready');
+      showToast('Groq returned candidate fields.');
+    } else {
+      showExtraction(parseLocal(text), 'Local fallback');
+      showToast(data.message, 'warning');
+    }
+  } catch {
+    showExtraction(parseLocal(text), 'Local fallback');
+    showToast('AI unavailable. Parsed the receipt locally.', 'warning');
+  } finally {
+    button.disabled = Boolean(state.user?.guest);
+  }
+}
 function exportCsv() {
   const columns = [
     'id', 'date', 'merchant', 'category', 'reference', 'amountPaise', 'receiptDate',
@@ -118,10 +164,12 @@ const loginView = element('loginView');
 const appView = element('appView');
 let authMode = 'sign-in';
 
-async function api(url, { method = 'GET', body } = {}) {
-  const options = { method };
+async function api(url, { method = 'GET', body, demo = Boolean(state.user?.guest) } = {}) {
+  const headers = {};
+  if (demo) headers['X-Zero-Leak-Workspace'] = 'demo';
+  const options = { method, headers };
   if (body !== undefined) {
-    options.headers = { 'Content-Type': 'application/json' };
+    headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
   const response = await fetch(url, options);
@@ -167,29 +215,38 @@ function showWorkspace() {
   const user = state.user;
   if (!user) return;
   const first = user.name.split(/\s+/)[0];
-  element('welcomeTitle').textContent = 'Welcome, ' + first + '.';
+  element('welcomeTitle').textContent = user.guest ? 'Full demo workspace' : 'Welcome, ' + first + '.';
   element('workspaceAvatar').textContent = user.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
   element('workspaceName').textContent = user.demo ? 'Sample workspace' : 'Personal workspace';
-  element('storageLabel').textContent = user.demo ? 'Shared sample data' : state.database ? 'Saved to your account' : 'Saved on this server';
+  element('storageLabel').textContent = user.guest ? 'Sample data in this demo session' : user.demo ? 'Shared sample account' : state.database ? 'Saved to your account' : 'Saved on this server';
   element('resetDemo').classList.toggle('hidden', !user.demo);
-  element('editBudget').classList.toggle('hidden', user.demo);
+  element('editBudget').classList.toggle('hidden', user.demo && !user.guest);
+  element('sampleTools').classList.toggle('hidden', !user.demo);
+  element('logoutButton').textContent = user.guest ? 'Leave demo' : 'Log out';
+  element('aiParse').disabled = user.guest;
+  element('scannerMode').textContent = user.guest
+    ? 'The demo uses local receipt parsing. Live Groq extraction is available for signed-in accounts when configured.'
+    : 'Local parsing works without external services.';
   showView(appView);
   setSection('overview');
   element('welcomeTitle').focus({ preventScroll: true });
 }
 
 async function loadWorkspace(user) {
-  const data = await api('/api/transactions');
+  const data = await api('/api/transactions', { demo: user.guest });
   state.user = user;
   state.transactions = data.transactions;
   state.budgetPaise = data.budgetPaise;
   state.database = data.database;
+  state.categoryLimits = data.categoryLimits;
 }
+
+let openingDemo;
 
 async function showRoute() {
   const name = location.hash.slice(1);
   if (name === 'sign-in' || name === 'create-account') {
-    if (name === 'sign-in' && state.user) {
+    if (name === 'sign-in' && state.user && !state.user.guest) {
       location.replace('#workspace');
       return;
     }
@@ -197,59 +254,83 @@ async function showRoute() {
     return;
   }
 
+  if (name === 'playground') {
+    if (openingDemo) return;
+    openingDemo = api('/api/auth/demo', { method: 'POST', demo: true });
+    try {
+      const session = await openingDemo;
+      if (location.hash !== '#playground') return;
+      await loadWorkspace(session.user);
+      if (location.hash === '#playground') {
+        resetWorkspaceInputs();
+        showWorkspace();
+      }
+    } catch (error) {
+      if (location.hash === '#playground') location.replace('#demo');
+      showToast(error.message, 'warning');
+    } finally {
+      openingDemo = null;
+    }
+    return;
+  }
+
   if (name === 'workspace') {
-    if (!state.user) {
+    if (!state.user || state.user.guest) {
       try {
-        const session = await api('/api/auth/me');
+        const session = await api('/api/auth/me', { demo: false });
         if (session.authenticated && location.hash === '#workspace') await loadWorkspace(session.user);
       } catch (error) {
         showToast(error.message, 'warning');
       }
     }
     if (location.hash !== '#workspace') return;
-    if (state.user) showWorkspace();
+    if (state.user && !state.user.guest) showWorkspace();
     else location.replace('#sign-in');
     return;
   }
 
+  const switchedView = landingView.classList.contains('hidden');
   showView(landingView);
-  if (name === 'demo' || name === 'how-it-works') {
+  if (switchedView && ['demo', 'how-it-works', 'rules'].includes(name)) {
     const target = element(name);
-    requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
+    requestAnimationFrame(() => target.scrollIntoView({ block: 'start', behavior: 'instant' }));
   } else if (!name) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 }
 
+function resetWorkspaceInputs() {
+  element('receiptText').value = '';
+  element('extractionStatus').textContent = 'Waiting';
+  element('extractionStatus').className = 'status-label neutral';
+  element('useReceipt').classList.add('hidden');
+  state.receipt = null;
+  const empty = document.createElement('div');
+  empty.className = 'empty-state';
+  empty.textContent = 'Parse a receipt to preview its fields.';
+  element('extractedFields').replaceChildren(empty);
+  element('claimForm').reset();
+  element('transactionSearch').value = '';
+  element('statusFilter').value = 'all';
+  element('categoryFilter').value = 'all';
+}
+
 async function authenticate(route, credentials) {
   const submit = element('authSubmit');
-  const demo = element('demoLogin');
   submit.disabled = true;
-  demo.disabled = true;
   showError('authError');
 
   try {
-    const result = await api('/api/auth/' + route, { method: 'POST', body: credentials });
+    const result = await api('/api/auth/' + route, { method: 'POST', body: credentials, demo: false });
     await loadWorkspace(result.user);
     element('loginForm').reset();
-    element('receiptText').value = '';
-    element('extractionStatus').textContent = 'Waiting';
-    element('extractionStatus').className = 'status-label neutral';
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.textContent = 'Parse a receipt to preview its fields.';
-    element('extractedFields').replaceChildren(empty);
-    element('claimForm').reset();
-    element('transactionSearch').value = '';
-    element('statusFilter').value = 'all';
-    element('categoryFilter').value = 'all';
+    resetWorkspaceInputs();
     if (location.hash === '#workspace') showWorkspace();
     else location.hash = 'workspace';
   } catch (error) {
     showError('authError', error.message);
   } finally {
     submit.disabled = false;
-    demo.disabled = false;
   }
 }
 
@@ -264,27 +345,25 @@ element('loginForm').addEventListener('submit', (event) => {
   authenticate(register ? 'register' : 'login', data);
 });
 
-element('demoLogin').addEventListener('click', () =>
-  authenticate('login', { email: 'demo@zeroleak.local', password: 'ZeroLeak@123' })
-);
-
 element('logoutButton').addEventListener('click', async () => {
   try {
-    await api('/api/auth/logout', { method: 'POST' });
+    const guest = state.user?.guest;
+    if (!guest) await api('/api/auth/logout', { method: 'POST' });
     state.user = null;
     state.transactions = [];
-    location.hash = 'sign-in';
-    showToast('Signed out.');
+    location.hash = guest ? 'demo' : 'sign-in';
+    if (!guest) showToast('Signed out.');
   } catch (error) {
     showToast(error.message, 'warning');
   }
 });
 
 element('resetDemo').addEventListener('click', async () => {
-  if (!state.user?.demo || !confirm('Restore the seeded claims in the shared sample workspace?')) return;
+  if (!state.user?.demo || !confirm('Restore the sample claims and starting budget in this demo?')) return;
   try {
     const result = await api('/api/transactions', { method: 'DELETE' });
     state.transactions = result.transactions;
+    state.budgetPaise = result.budgetPaise;
     render();
     showToast('Sample claims restored.');
   } catch (error) {
@@ -322,6 +401,14 @@ element('claimForm').addEventListener('submit', async (event) => {
   }
 });
 
+async function importClaimsCsv(text) {
+  const claims = readClaimsCsv(text);
+  const { transactions } = await api('/api/transactions/import', { method: 'POST', body: { claims } });
+  state.transactions.unshift(...transactions);
+  render();
+  return transactions;
+}
+
 element('csvInput').addEventListener('change', async (event) => {
   const input = event.target;
   const file = input.files[0];
@@ -329,10 +416,7 @@ element('csvInput').addEventListener('change', async (event) => {
   input.disabled = true;
   try {
     if (file.size > 1_000_000) throw new Error('Choose a CSV file under 1 MB.');
-    const claims = readClaimsCsv(await file.text());
-    const { transactions } = await api('/api/transactions/import', { method: 'POST', body: { claims } });
-    state.transactions.unshift(...transactions);
-    render();
+    const transactions = await importClaimsCsv(await file.text());
     const disputed = transactions.filter((claim) => claim.status === 'disputed').length;
     showToast(transactions.length + ' imported · ' + disputed + ' in dispute', disputed ? 'warning' : 'success');
   } catch (error) {
@@ -342,6 +426,41 @@ element('csvInput').addEventListener('change', async (event) => {
     input.disabled = false;
   }
 });
+
+element('runSampleCsv').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const reference = 'SAMPLE-' + Date.now();
+  const mealsCap = state.categoryLimits.Meals / 100;
+  const input = [
+    'merchant,reference,amount,date,category,receiptDate,receiptAmount,note',
+    'Sample Metro,' + reference + ',1250.25,2026-12-05,Travel,2026-12-05,1250.25,Clean claim',
+    'Sample Duplicate,' + reference + ',1250.25,2026-12-05,Travel,2026-12-05,1250.25,Reused reference',
+    'Sample Stationery,' + reference + '-DATE,350.75,2026-12-05,Supplies,2026-12-04,350.75,Receipt date mismatch',
+    'Sample Cafe,' + reference + '-AMOUNT,200.50,2026-12-05,Meals,2026-12-05,199.50,Receipt amount mismatch',
+    'Sample Catering,' + reference + '-CAP,' + (mealsCap + 1) + ',2026-12-05,Meals,,,Category cap exceeded',
+  ].join('\n');
+  try {
+    const transactions = await importClaimsCsv(input);
+    const disputed = transactions.filter((claim) => claim.status === 'disputed').length;
+    setSection('transactions');
+    showToast(transactions.length + ' sample claims audited · ' + disputed + ' sent to the vault', 'warning');
+  } catch (error) {
+    showToast(error.message, 'warning');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function showClaimLimits() {
+  const category = element('claimCategory').value;
+  const totals = balances();
+  const used = totals.approved.filter((claim) => claim.category === category)
+    .reduce((sum, claim) => sum + claim.amountPaise, 0);
+  element('claimLimits').textContent = category + ' remaining: '
+    + money(state.categoryLimits[category] - used) + ' · Total remaining: ' + money(state.budgetPaise - totals.approvedPaise);
+}
+element('claimCategory').addEventListener('change', showClaimLimits);
 
 element('editBudget').addEventListener('click', () => {
   element('budgetAmount').value = (state.budgetPaise / 100).toFixed(2);
@@ -388,5 +507,20 @@ element('localParse').addEventListener('click', () => {
   showToast('Local receipt parser completed.');
 });
 element('aiParse').addEventListener('click', aiParse);
+element('sampleReceipt').addEventListener('click', () => {
+  element('receiptText').value = 'METRO RAIL\nDate: 2026-12-05\nAmount: ₹420.00\nUPI Ref: 6205103312';
+  element('receiptText').focus();
+});
+element('useReceipt').addEventListener('click', () => {
+  const fields = state.receipt;
+  if (!fields) return;
+  element('claimForm').reset();
+  element('claimMerchant').value = fields.merchant || '';
+  element('claimReference').value = fields.reference || '';
+  element('claimReceiptDate').value = fields.date || '';
+  element('claimReceiptAmount').value = fields.amount || '';
+  if (Object.hasOwn(state.categoryLimits, fields.category)) element('claimCategory').value = fields.category;
+  openClaim();
+});
 window.addEventListener('hashchange', showRoute);
 showRoute();

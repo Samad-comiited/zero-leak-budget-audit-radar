@@ -11,18 +11,18 @@ npm test
 npm start
 ```
 
-Open the public landing page at `http://localhost:3000`. The live demo shows four example decisions. Choose **Create a workspace** to sign up with your own budget and an empty ledger, or select **Open sample workspace** on the sign-in screen for preloaded claims.
+Open the landing page at `http://localhost:3000`. **Open full demo** starts a guest workspace with its own sample data and budget. Use its sample CSV, receipt parser, radar, vault, reports, and export, or enter your own test claims. **Try an audit example** runs an individual scenario through the same rules without saving a claim. **Create a workspace** starts a personal account with an empty ledger.
 
 Demo credentials:
 
 - Email: `demo@zeroleak.local`
 - Password: `ZeroLeak@123`
 
-The server stores personal and sample claims separately. Without `DATABASE_URL` it uses `data/transactions.json`. With PostgreSQL configured, the server initializes the schema for users, sessions, budgets, and claims. **Reset demo data** is available in the shared sample workspace. Login uses a salted scrypt hash and an HttpOnly session cookie.
+The server stores personal, guest, and legacy sample claims separately. Without `DATABASE_URL` it uses `data/transactions.json`. With PostgreSQL configured, the server initializes the schema for users, sessions, budgets, and claims. **Reset demo data** restores the current demo’s sample claims and budget. Login uses a salted scrypt hash and an HttpOnly session cookie.
 
 ## Deterministic audit rules
 
-The server converts claim amounts to integer paise and checks the payment reference, supplied receipt dates and amounts, category limits, and the workspace total budget. The approved balance changes only for approved claims. The disputed vault lists each rule a claim triggered. Receipt Intelligence suggests fields for the user to check.
+The server converts claim amounts to integer paise and checks the payment reference, supplied receipt dates and amounts, category limits, and the workspace total budget. The approved balance changes only for approved claims. The disputed vault lists each rule a claim triggered. **Audit rules** shows the exact categories and checks in the app. The guest demo uses local receipt parsing. A signed-in workspace can also use Groq when configured.
 
 ## Optional Groq receipt intelligence
 

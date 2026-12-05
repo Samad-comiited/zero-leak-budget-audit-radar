@@ -21,12 +21,16 @@ test('personal claims and budgets persist separately from the sample and other a
 
   const origin = 'http://127.0.0.1:' + server.address().port;
   function client() {
-    let cookie = '';
-    return async (endpoint, method = 'GET', body) => {
-      const headers = { Cookie: cookie };
+    const cookies = new Map();
+    return async (endpoint, method = 'GET', body, demo = false) => {
+      const headers = { Cookie: [...cookies.values()].join('; ') };
+      if (demo) headers['X-Zero-Leak-Workspace'] = 'demo';
       if (body) headers['Content-Type'] = 'application/json';
       const response = await fetch(origin + endpoint, { method, headers, body: body && JSON.stringify(body) });
-      if (response.headers.has('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      if (response.headers.has('set-cookie')) {
+        const cookie = response.headers.get('set-cookie').split(';')[0];
+        cookies.set(cookie.split('=')[0], cookie);
+      }
       return { status: response.status, body: await response.json() };
     };
   }
@@ -75,6 +79,30 @@ test('personal claims and budgets persist separately from the sample and other a
   const demo = client();
   assert.equal((await demo('/api/auth/login', 'POST', { email: 'demo@zeroleak.local', password: 'ZeroLeak@123' })).status, 200);
   assert.equal((await demo('/api/transactions')).body.transactions.length, 6);
+
+  const scenarioResponse = await another('/api/demo/scenarios');
+  const scenarios = new Map(scenarioResponse.body.scenarios.map((scenario) => [scenario.key, scenario]));
+  assert.equal(scenarios.size, 7);
+  assert.equal(scenarios.get('clean').availableAfterPaise, 4875000);
+  assert.deepEqual(scenarios.get('category').claim.auditReasons, ['Meals budget limit exceeded by 10000 paise']);
+  assert.equal(scenarios.get('category').availableAfterPaise, 5000000);
+  assert.deepEqual(scenarios.get('budget').claim.auditReasons, ['Total budget exceeded by 250000 paise']);
+  assert.deepEqual(scenarios.get('missing').claim.auditReasons, ['Missing payment reference']);
+  assert.equal((await client()('/api/audit/rules')).body.categoryLimits.Meals, 9500000);
+
+  const openGuest = await personal('/api/auth/demo', 'POST', undefined, true);
+  assert.equal(openGuest.status, 201);
+  assert.equal(openGuest.body.user.guest, true);
+  assert.equal((await personal('/api/transactions', 'GET', undefined, true)).body.transactions.length, 6);
+  assert.equal((await personal('/api/transactions', 'POST', claim, true)).body.transaction.status, 'approved');
+  assert.equal((await personal('/api/workspace/budget', 'PATCH', { budget: '39999.50' }, true)).status, 200);
+  assert.equal((await personal('/api/auth/demo', 'POST', undefined, true)).status, 200);
+  assert.equal((await personal('/api/transactions', 'GET', undefined, true)).body.transactions.length, 7);
+  assert.equal((await personal('/api/transactions')).body.budgetPaise, 90050);
+  assert.equal((await another('/api/auth/demo', 'POST', undefined, true)).status, 201);
+  assert.equal((await another('/api/transactions', 'GET', undefined, true)).body.transactions.length, 6);
+  assert.equal((await personal('/api/transactions', 'DELETE', undefined, true)).body.budgetPaise, 65000000);
+  assert.equal((await personal('/api/transactions')).body.transactions.length, 3);
 });
 
 test('CSV preserves quoted amounts, quotes, and line breaks and rejects malformed rows', () => {

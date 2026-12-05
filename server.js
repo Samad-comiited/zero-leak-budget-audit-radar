@@ -4,15 +4,22 @@ const path = require('node:path');
 const { URL } = require('node:url');
 const crypto = require('node:crypto');
 const { auditTransaction, calculateBalances, CATEGORY_LIMITS, DEFAULT_BUDGET_PAISE, parseAmountToPaise } = require('./lib/audit');
+const { RULES, evaluateScenarios } = require('./lib/demo');
 const db = require('./lib/db');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SESSION_SECONDS = 86400;
 
+function sessionCookieName(request) {
+  return request.headers['x-zero-leak-workspace'] === 'demo' ? 'zero_leak_demo' : 'zero_leak_session';
+}
+
 function sessionHash(request) {
-  const token = request.headers.cookie?.match(/(?:^|;\s*)zero_leak_session=([a-f0-9]{64})(?:;|$)/)?.[1];
-  return token && crypto.createHash('sha256').update(token).digest('hex');
+  const name = sessionCookieName(request) + '=';
+  const token = request.headers.cookie?.split(';').map((entry) => entry.trim())
+    .find((entry) => entry.startsWith(name))?.slice(name.length);
+  return /^[a-f0-9]{64}$/.test(token || '') ? crypto.createHash('sha256').update(token).digest('hex') : null;
 }
 
 async function currentUser(request) {
@@ -21,12 +28,19 @@ async function currentUser(request) {
 }
 
 function publicUser(user) {
-  return user && { name: user.name, email: user.email, demo: user.demo, budgetPaise: user.budgetPaise };
+  return user && {
+    name: user.name,
+    email: user.guest ? undefined : user.email,
+    demo: user.demo,
+    guest: user.guest,
+    budgetPaise: user.budgetPaise,
+  };
 }
 
-function setSessionCookie(response, token, maxAge = SESSION_SECONDS) {
+function setSessionCookie(request, response, token, maxAge = SESSION_SECONDS) {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  response.setHeader('Set-Cookie', `zero_leak_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`);
+  response.setHeader('Set-Cookie',
+    sessionCookieName(request) + '=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + maxAge + secure);
 }
 
 async function startSession(request, response, user, status = 200) {
@@ -35,7 +49,7 @@ async function startSession(request, response, user, status = 200) {
   const token = crypto.randomBytes(32).toString('hex');
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   await db.saveSession(hash, user.id, Date.now() + SESSION_SECONDS * 1000);
-  setSessionCookie(response, token);
+  setSessionCookie(request, response, token);
   return sendJson(response, status, { authenticated: true, user: publicUser(user) });
 }
 async function requireUser(request, response) { const user = await currentUser(request); if (!user) { sendJson(response, 401, { error: 'Authentication required' }); return null; } return user; }
@@ -161,12 +175,20 @@ async function submitClaims(userId, inputs, batch) {
 
 async function handleApi(request, response, pathname) {
   const { method } = request;
+  if (method === 'POST' && pathname === '/api/auth/demo') {
+    if (sessionCookieName(request) !== 'zero_leak_demo') throw badRequest('Open the public demo from the landing page.');
+    const guest = await currentUser(request);
+    if (guest?.guest) return sendJson(response, 200, { authenticated: true, user: publicUser(guest) });
+    return await startSession(request, response, await db.createGuest(), 201);
+  }
+
   if (method === 'GET' && pathname === '/api/auth/me') {
     const user = await currentUser(request);
     return sendJson(response, 200, { authenticated: Boolean(user), user: publicUser(user) });
   }
 
   if (method === 'POST' && pathname === '/api/auth/login') {
+    if (sessionCookieName(request) === 'zero_leak_demo') throw badRequest('Sign in to open your personal workspace.');
     const payload = await readBody(request);
     const email = readText(payload?.email, 254).toLowerCase();
     const password = typeof payload?.password === 'string' ? payload.password : '';
@@ -180,6 +202,7 @@ async function handleApi(request, response, pathname) {
   }
 
   if (method === 'POST' && pathname === '/api/auth/register') {
+    if (sessionCookieName(request) === 'zero_leak_demo') throw badRequest('Create your account from the landing page.');
     const payload = await readBody(request);
     const name = readText(payload?.name, 80);
     const email = readText(payload?.email, 254).toLowerCase();
@@ -197,7 +220,7 @@ async function handleApi(request, response, pathname) {
   if (method === 'POST' && pathname === '/api/auth/logout') {
     const hash = sessionHash(request);
     if (hash) await db.deleteSession(hash);
-    setSessionCookie(response, '', 0);
+    setSessionCookie(request, response, '', 0);
     return sendJson(response, 200, { authenticated: false });
   }
 
@@ -205,6 +228,7 @@ async function handleApi(request, response, pathname) {
   if (!user) return;
 
   if (method === 'POST' && pathname === '/api/receipt-intelligence') {
+    if (user.guest) return sendJson(response, 200, { available: false, message: 'The public demo uses the local receipt parser. Live Groq extraction is available after sign-in when configured.' });
     try {
       return sendJson(response, 200, await receiptIntelligence(await readBody(request)));
     } catch {
@@ -213,7 +237,7 @@ async function handleApi(request, response, pathname) {
   }
 
   if (pathname === '/api/workspace/budget' && method === 'PATCH') {
-    if (user.demo) throw badRequest('Budget settings are available in a personal workspace.', 403);
+    if (user.demo && !user.guest) throw badRequest('Budget settings are available in personal and guest workspaces.', 403);
     const budget = readBudget((await readBody(request)).budget);
     await db.editWorkspace(user.id, (account, claims) => {
       if (budget < calculateBalances(claims, budget).approvedPaise) {
@@ -228,6 +252,7 @@ async function handleApi(request, response, pathname) {
     return sendJson(response, 200, {
       transactions: await db.listTransactions(user.id),
       budgetPaise: user.budgetPaise,
+      categoryLimits: CATEGORY_LIMITS,
       database: db.DATABASE_CONFIGURED,
     });
   }
@@ -245,10 +270,11 @@ async function handleApi(request, response, pathname) {
 
   if (pathname === '/api/transactions' && method === 'DELETE') {
     if (!user.demo) throw badRequest('Only the demo workspace can be reset.', 403);
+    const seed = db.demoClaims(user.id);
     const transactions = await db.editWorkspace(user.id, () => ({
-      reset: true, added: db.SEED_TRANSACTIONS, budgetPaise: DEFAULT_BUDGET_PAISE, result: db.SEED_TRANSACTIONS,
+      reset: true, added: seed, budgetPaise: DEFAULT_BUDGET_PAISE, result: seed,
     }));
-    return sendJson(response, 200, { transactions, database: db.DATABASE_CONFIGURED });
+    return sendJson(response, 200, { transactions, budgetPaise: DEFAULT_BUDGET_PAISE, database: db.DATABASE_CONFIGURED });
   }
 
   return sendJson(response, 404, { error: 'Not found' });
@@ -257,6 +283,12 @@ async function handleApi(request, response, pathname) {
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
+    if (request.method === 'GET' && url.pathname === '/api/demo/scenarios') {
+      return sendJson(response, 200, { scenarios: evaluateScenarios() });
+    }
+    if (request.method === 'GET' && url.pathname === '/api/audit/rules') {
+      return sendJson(response, 200, { rules: RULES, categoryLimits: CATEGORY_LIMITS });
+    }
     if (url.pathname.startsWith('/api/')) {
       if (request.method !== 'GET' && request.headers['sec-fetch-site'] === 'cross-site') {
         throw badRequest('This request must come from ZERO LEAK.', 403);

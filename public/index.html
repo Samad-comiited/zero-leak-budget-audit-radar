@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/finishes.css" />
   <link rel="stylesheet" href="/landing.css" />
+  <link rel="stylesheet" href="/walkthrough.css" />
 </head>
 <body>
   <div id="landingView" class="landing-view">
@@ -17,7 +18,8 @@
         <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">Z</span><span>ZERO LEAK</span></a>
         <div class="landing-nav-links">
           <a href="#how-it-works">How it works</a>
-          <a href="#demo">Live demo</a>
+          <a href="#demo">Audit examples</a>
+          <a href="#rules">Audit rules</a>
         </div>
         <a class="landing-pill landing-nav-action" href="#sign-in">Sign in</a>
       </nav>
@@ -29,8 +31,8 @@
           <h1 id="landingTitle">Keep every<br><em>rupee in sight.</em></h1>
           <p>Check claims for duplicate references, receipt mismatches, and budget overruns before they count toward approved spending.</p>
           <div class="landing-actions">
-            <a class="landing-pill" href="#demo">Try the live demo</a>
-            <a class="landing-pill pill-outline" href="#create-account">Create a workspace</a>
+            <a class="landing-pill" href="#playground">Open full demo</a>
+            <a class="landing-pill pill-outline" href="#demo">Try an audit example</a>
           </div>
         </div>
         <div class="landing-art" aria-hidden="true">
@@ -60,14 +62,17 @@
         <div class="landing-section-heading" data-reveal>
           <p class="landing-kicker">INTERACTIVE DEMO</p>
           <h2 id="demoTitle">One claim. A clear decision.</h2>
-          <p>Choose a sample to see how the audit rules affect the approved balance. Each example starts with ₹50,000 available.</p>
+          <p>Run the same rules used in the dashboard. Each example starts with ₹50,000 available.</p>
         </div>
         <div class="demo-panel" data-reveal>
           <div id="demoChoices" class="demo-choices" aria-label="Sample audit scenarios">
             <button type="button" data-scenario="clean" aria-pressed="true">Clean claim</button>
             <button type="button" data-scenario="duplicate" aria-pressed="false">Duplicate reference</button>
-            <button type="button" data-scenario="receipt" aria-pressed="false">Receipt mismatch</button>
-            <button type="button" data-scenario="budget" aria-pressed="false">Over budget</button>
+            <button type="button" data-scenario="date" aria-pressed="false">Receipt date</button>
+            <button type="button" data-scenario="amount" aria-pressed="false">Receipt amount</button>
+            <button type="button" data-scenario="category" aria-pressed="false">Category limit</button>
+            <button type="button" data-scenario="budget" aria-pressed="false">Total budget</button>
+            <button type="button" data-scenario="missing" aria-pressed="false">Missing reference</button>
           </div>
           <div class="demo-content">
             <article class="demo-claim">
@@ -79,6 +84,8 @@
                 <div><dt>Payment reference</dt><dd id="demoReference">UPI-425109</dd></div>
                 <div><dt>Claim date</dt><dd id="demoClaimDate">05 Dec 2026</dd></div>
                 <div><dt>Receipt date</dt><dd id="demoReceiptDate">05 Dec 2026</dd></div>
+                <div><dt>Receipt amount</dt><dd id="demoReceiptAmount">₹1,250.00</dd></div>
+                <div><dt>Category balance before audit</dt><dd id="demoCategoryLeft">₹1,80,000.00</dd></div>
               </dl>
             </article>
             <article id="demoDecision" class="demo-decision" aria-live="polite" aria-atomic="true">
@@ -88,6 +95,8 @@
               <div class="demo-balance"><span>Available after audit</span><strong id="demoBalance">₹48,750.00</strong></div>
             </article>
           </div>
+          <p id="scenarioError" class="auth-error hidden" role="alert"></p>
+          <div class="demo-next"><a class="landing-pill" href="#playground">Open full demo</a><a href="#rules">Read the audit rules</a></div>
         </div>
       </section>
 
@@ -96,27 +105,72 @@
           <p class="landing-kicker">HOW IT WORKS</p>
           <h2 id="howTitle">From receipt to report.</h2>
         </div>
-        <div class="landing-steps">
-          <article class="landing-step step-silver" data-reveal>
+        <div class="walkthrough">
+          <div class="walkthrough-copy">
+          <article class="landing-step step-silver" data-flow-step="0">
             <div class="step-icon" aria-hidden="true"><span>＋</span></div>
             <h3>Add your claims</h3>
             <p>Enter the merchant, amount, date, category, and payment reference. Add receipt details for comparison or import multiple claims from a CSV.</p>
           </article>
-          <article class="landing-step step-blush" data-reveal>
+          <article class="landing-step step-blush" data-flow-step="1">
             <div class="step-icon" aria-hidden="true"><span>◎</span></div>
             <h3>Review the decision</h3>
             <p>ZERO LEAK checks payment references, receipt dates and amounts, and category and total budgets. The Disputed Vault lists every rule a claim triggered.</p>
           </article>
-          <article class="landing-step step-citrus" data-reveal>
+          <article class="landing-step step-citrus" data-flow-step="2">
             <div class="step-icon" aria-hidden="true"><span>▤</span></div>
             <h3>Track approved spending</h3>
             <p>See what’s left, review category spending, and export the claim history. Approved claims change the balance down to the paise.</p>
           </article>
+          </div>
+          <div class="walkthrough-display" aria-hidden="true">
+            <div class="walkthrough-screen" data-stage="0">
+              <p class="landing-kicker">EXPENSE AUDIT</p>
+              <div class="walkthrough-rail"><i></i><i></i><i></i></div>
+              <div class="walkthrough-slides">
+                <div class="walkthrough-slide" data-slide="0">
+                  <span class="walkthrough-label">New claim</span>
+                  <strong>₹1,250.00</strong>
+                  <span>Metro Rail <small>UPI-425109</small></span>
+                </div>
+                <div class="walkthrough-slide" data-slide="1">
+                  <span class="walkthrough-label">Duplicate reference</span>
+                  <strong>Disputed</strong>
+                  <span>Metro Rail <small>UPI-425109 already used</small></span>
+                </div>
+                <div class="walkthrough-slide" data-slide="2">
+                  <span class="walkthrough-label">Available budget</span>
+                  <strong>₹50,000.00</strong>
+                  <span>Duplicate quarantined <small>₹0 deducted</small></span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <details class="landing-detail">
           <summary>Where does AI fit?</summary>
           <p>Receipt Intelligence can suggest fields from pasted receipt text when Groq is configured. You can use local parsing or enter the fields yourself. The audit rules make the approval decision.</p>
         </details>
+      </section>
+
+      <section id="rules" class="landing-rules landing-shell" aria-labelledby="landingRulesTitle">
+        <div class="landing-section-heading" data-reveal>
+          <p class="landing-kicker">AUDIT CRITERIA</p>
+          <h2 id="landingRulesTitle">What the audit checks.</h2>
+          <p>A claim with any failed rule goes to the Disputed Vault. The dashboard counts only approved spending.</p>
+        </div>
+        <div class="rules-layout">
+          <div class="rules-panel">
+            <h3>Claim checks</h3>
+            <dl data-rule-list></dl>
+            <p class="rules-note">Receipt comparisons use the dates and amounts supplied. They cannot authenticate a screenshot or confirm that the payment reached a bank account.</p>
+          </div>
+          <div class="rules-panel rules-caps">
+            <h3>Category limits</h3>
+            <dl data-category-caps></dl>
+            <p class="rules-note">The workspace total is checked independently of these caps.</p>
+          </div>
+        </div>
       </section>
 
       <section class="landing-cta landing-shell" data-reveal aria-labelledby="startTitle">
@@ -179,7 +233,7 @@
           </form>
           <div class="auth-alternatives">
             <a id="authSwitch" href="#create-account">Create a workspace</a>
-            <button id="demoLogin" type="button" class="secondary-button">Open sample workspace</button>
+            <a href="#playground" class="secondary-button demo-auth-link">Open full demo</a>
           </div>
         </div>
       </section>
@@ -197,6 +251,7 @@
         <button class="nav-item" data-section="radar"><span class="nav-icon">◎</span>Audit radar</button>
         <button class="nav-item" data-section="vault"><span class="nav-icon">◇</span>Disputed vault <b id="vaultBadge">0</b></button>
         <button class="nav-item" data-section="reports"><span class="nav-icon">▤</span>Reports</button>
+        <button class="nav-item" data-section="rules"><span class="nav-icon">≡</span>Audit rules</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="workspace-card"><span class="status-dot green"></span><div><strong id="workspaceName">Workspace</strong><small id="storageLabel"></small></div></div>
@@ -227,6 +282,10 @@
           <div><p class="eyebrow">Budget overview</p><h2 id="welcomeTitle" tabindex="-1">Your workspace</h2><p id="overviewSummary" class="muted"></p></div>
           <div class="overview-actions"><button id="editBudget" class="secondary-button hidden">Edit budget</button><button id="newClaimTop" class="primary-button">+ New claim</button></div>
         </div>
+        <aside id="sampleTools" class="surface-card sample-tools hidden" aria-label="Demo tools">
+          <div><h3>Try the audit with sample data</h3><p>Run a CSV with a clean claim, duplicate reference, date and amount mismatches, and a category-limit breach.</p></div>
+          <div><button id="runSampleCsv" class="primary-button" type="button">Audit sample CSV</button><button class="secondary-button" data-go="scanner" type="button">Try receipt scanner</button></div>
+        </aside>
         <div class="metric-grid">
           <article class="metric-card blue-tint"><div class="metric-label">Available budget</div><div id="availableBudget" class="metric-value">₹0</div><div id="budgetDelta" class="metric-foot positive">from ₹0 total budget</div></article>
           <article class="metric-card"><div class="metric-label">Approved claims</div><div id="approvedClaims" class="metric-value">0</div><div id="approvedAmount" class="metric-foot">₹0 settled</div></article>
@@ -235,20 +294,27 @@
         </div>
         <div class="dashboard-grid">
           <article class="surface-card spending-card"><div class="card-heading"><div><p class="eyebrow">BUDGET PULSE</p><h3>Spend by category</h3></div><select id="periodSelect" aria-label="Spending period"><option value="all">All time</option><option value="current">This month</option><option value="last">Last month</option></select></div><div id="categoryChart" class="category-chart"></div><div id="chartLegend" class="chart-legend"></div></article>
-          <article class="surface-card radar-preview"><div class="card-heading"><div><p class="eyebrow">LIVE SIGNALS</p><h3>Audit radar</h3></div><button class="quiet-button" data-go="radar">View radar</button></div><div class="radar-mini"><div class="radar-sweep"></div><div class="radar-ring ring-a"></div><div class="radar-ring ring-b"></div><div class="radar-cross"></div><span class="radar-blip blip-one"></span><span class="radar-blip blip-two"></span><span class="radar-blip blip-three"></span><div class="radar-center">Z</div></div><div class="signal-summary"><div><strong id="radarRiskCount">0</strong><span>signals detected</span></div><div><strong id="radarScore">0</strong><span>risk score</span></div></div></article>
+          <article class="surface-card radar-preview"><div class="card-heading"><div><p class="eyebrow">LIVE SIGNALS</p><h3>Audit radar</h3></div><button class="quiet-button" data-go="radar">View radar</button></div><div class="radar-mini"><div class="radar-sweep"></div><div class="radar-ring ring-a"></div><div class="radar-ring ring-b"></div><div class="radar-cross"></div><div class="radar-blips" aria-hidden="true"></div><div class="radar-center">Z</div></div><div class="signal-summary"><div><strong id="radarRiskCount">0</strong><span>signals detected</span></div><div><strong id="radarScore">0</strong><span>risk score</span></div></div></article>
         </div>
         <div class="surface-card table-card"><div class="card-heading"><div><p class="eyebrow">RECENT ACTIVITY</p><h3>Latest claims</h3></div><button class="quiet-button" data-go="transactions">View all</button></div><div class="table-wrap"><table><thead><tr><th>Claim</th><th>Merchant</th><th>Category</th><th>Reference</th><th>Amount</th><th>Audit result</th></tr></thead><tbody id="recentTable"></tbody></table></div></div>
       </section>
 
       <section id="transactionsSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">CLAIM LEDGER</p><h2>Transactions</h2><p class="muted">Every row is checked before it touches your approved balance.</p></div><div class="heading-actions"><label class="secondary-button import-label">⇧ Import CSV<input id="csvInput" type="file" accept=".csv,text/csv" hidden /></label><button id="newClaimButton" class="primary-button">+ New claim</button></div></div><div class="filter-row"><div class="search-box">⌕<input id="transactionSearch" placeholder="Search merchant, reference or claim" /></div><select id="statusFilter"><option value="all">All statuses</option><option value="approved">Approved</option><option value="disputed">In dispute</option></select><select id="categoryFilter"><option value="all">All categories</option></select></div><div class="surface-card table-card"><div class="table-wrap"><table><thead><tr><th>Claim / date</th><th>Merchant</th><th>Category</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody id="transactionsTable"></tbody></table></div></div></section>
 
-      <section id="scannerSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">OPTIONAL AI LAYER</p><h2>Receipt intelligence</h2><p class="muted">Extract fields faster. Financial rules remain deterministic and final.</p></div><div class="ai-chip">✦ Groq-ready · server-side</div></div><div class="scanner-grid"><article class="surface-card scanner-input"><div class="scanner-header"><div class="scanner-icon">✦</div><div><h3>Analyze receipt text</h3><p>Paste OCR text or a receipt note. No image leaves this browser.</p></div></div><textarea id="receiptText" rows="10" placeholder="Example:\nMETRO RAIL\nDate: 2026-12-05\nAmount: ₹420.00\nUPI Ref: 6205103312"></textarea><div class="scanner-actions"><button id="localParse" class="secondary-button">Parse locally</button><button id="aiParse" class="primary-button">Ask Groq ✦</button></div><p class="form-note">If Groq is not configured, local parsing still extracts common amount, date and reference patterns.</p></article><article class="surface-card extraction-card"><div class="card-heading"><div><p class="eyebrow">EXTRACTION PREVIEW</p><h3>Candidate fields</h3></div><span id="extractionStatus" class="status-label neutral">Waiting</span></div><div id="extractedFields" class="extracted-fields"><div class="empty-state">Run a local parse or optional AI analysis to see candidate fields here.</div></div><div class="guardrail"><span>✓</span><div><strong>Guardrail active</strong><p>Extracted values never approve or override a claim. Submit through the audit engine to verify them.</p></div></div></article></div></section>
+      <section id="scannerSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">OPTIONAL AI LAYER</p><h2>Receipt intelligence</h2><p class="muted">Extract fields faster. Financial rules remain deterministic and final.</p></div><div class="ai-chip">✦ Groq-ready · server-side</div></div><div class="scanner-grid"><article class="surface-card scanner-input"><div class="scanner-header"><div class="scanner-icon">✦</div><div><h3>Analyze receipt text</h3><p>Paste OCR text or a receipt note. No image leaves this browser.</p></div></div><textarea id="receiptText" aria-label="Receipt text" rows="10" placeholder="Example:\nMETRO RAIL\nDate: 2026-12-05\nAmount: ₹420.00\nUPI Ref: 6205103312"></textarea><div class="scanner-actions"><button id="sampleReceipt" type="button" class="secondary-button">Load sample receipt</button><button id="localParse" class="secondary-button">Parse locally</button><button id="aiParse" type="button" class="primary-button">Ask Groq ✦</button></div><p id="scannerMode" class="form-note">Local parsing works without external services.</p></article><article class="surface-card extraction-card"><div class="card-heading"><div><p class="eyebrow">EXTRACTION PREVIEW</p><h3>Candidate fields</h3></div><span id="extractionStatus" class="status-label neutral">Waiting</span></div><div id="extractedFields" class="extracted-fields"><div class="empty-state">Run a local parse or optional AI analysis to see candidate fields here.</div></div><button id="useReceipt" class="secondary-button hidden" type="button">Use fields in a claim</button><div class="guardrail"><span>✓</span><div><strong>Guardrail active</strong><p>Extracted values never approve or override a claim. Submit through the audit engine to verify them.</p></div></div></article></div></section>
 
-      <section id="radarSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">DETERMINISTIC MONITORING</p><h2>Audit radar</h2><p class="muted">A transparent view of every signal raised by the rules engine.</p></div><div class="audit-state"><span class="status-dot green"></span> Engine online</div></div><div class="radar-layout"><article class="surface-card radar-large-card"><div class="radar-large"><div class="radar-grid-line horizontal"></div><div class="radar-grid-line vertical"></div><div class="radar-sweep"></div><div class="radar-ring ring-a"></div><div class="radar-ring ring-b"></div><div class="radar-ring ring-c"></div><span class="radar-blip blip-one"></span><span class="radar-blip blip-two"></span><span class="radar-blip blip-three"></span><div class="radar-center">Z<span>audit</span></div></div><div class="radar-key"><span><i class="key-dot green-dot"></i> Clean</span><span><i class="key-dot orange-dot"></i> Review</span><span><i class="key-dot red-dot"></i> Blocked</span></div></article><article class="surface-card signal-list-card"><div class="card-heading"><div><p class="eyebrow">EXPLAINABLE SIGNALS</p><h3>What needs attention</h3></div><span id="signalCountLabel" class="count-label">0</span></div><div id="signalList" class="signal-list"></div></article></div></section>
+      <section id="radarSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">DETERMINISTIC MONITORING</p><h2>Audit radar</h2><p class="muted">A transparent view of every signal raised by the rules engine.</p></div><div class="audit-state"><span class="status-dot green"></span> Engine online</div></div><div class="radar-layout"><article class="surface-card radar-large-card"><div class="radar-large"><div class="radar-grid-line horizontal"></div><div class="radar-grid-line vertical"></div><div class="radar-sweep"></div><div class="radar-ring ring-a"></div><div class="radar-ring ring-b"></div><div class="radar-ring ring-c"></div><div class="radar-blips" aria-hidden="true"></div><div class="radar-center">Z<span>audit</span></div></div><div class="radar-key"><span><i class="key-dot orange-dot"></i> Flagged</span><span><i class="key-dot red-dot"></i> Several checks failed</span></div></article><article class="surface-card signal-list-card"><div class="card-heading"><div><p class="eyebrow">EXPLAINABLE SIGNALS</p><h3>What needs attention</h3></div><button class="quiet-button" data-go="vault" type="button">Open vault <span id="signalCountLabel" class="count-label">0</span></button></div><div id="signalList" class="signal-list"></div></article></div></section>
 
       <section id="vaultSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">QUARANTINED CLAIMS</p><h2>Disputed vault</h2><p class="muted">Claims here never reduce the approved budget until they pass review.</p></div><div class="vault-total"><span id="vaultTotal">₹0</span><small>protected from balance</small></div></div><div id="vaultGrid" class="vault-grid"></div></section>
 
       <section id="reportsSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">EXPORTABLE CONTROL</p><h2>Reports</h2><p class="muted">A concise audit trail for your competition demo and review panel.</p></div><button id="exportReport" class="primary-button">⇩ Export CSV</button></div><div class="report-grid"><article class="surface-card report-highlight"><p class="eyebrow">APPROVAL RATE</p><div id="approvalRate" class="report-number">0%</div><p>of submitted claims currently pass every deterministic check.</p><div class="progress-track"><span id="approvalProgress"></span></div></article><article class="surface-card report-highlight"><p class="eyebrow">PROTECTED VALUE</p><div id="protectedValue" class="report-number">₹0</div><p>disputed paise held outside approved balances.</p><div class="shield-illustration">◇</div></article><article class="surface-card"><div class="card-heading"><div><p class="eyebrow">CATEGORY HEALTH</p><h3>Budget utilization</h3></div></div><div id="reportCategories" class="report-categories"></div></article></div><article class="surface-card table-card report-table"><div class="card-heading"><div><p class="eyebrow">AUDIT HISTORY</p><h3>Submission log</h3></div></div><div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Claim</th><th>Result</th><th>Reason count</th></tr></thead><tbody id="reportTable"></tbody></table></div></article></section>
+      <section id="rulesSection" class="page-section">
+        <div class="page-heading"><div><p class="eyebrow">DECISION CRITERIA</p><h2>Audit rules</h2><p class="muted">A failed check sends the entire claim to the Disputed Vault. Approved amounts use exact integer paise.</p></div></div>
+        <div class="rules-layout">
+          <article class="surface-card rules-panel"><h3>Claim checks</h3><dl data-rule-list></dl><p class="rules-note">Malformed entries are rejected before audit. Receipt details are optional, and a match does not confirm that a payment settled.</p></article>
+          <article class="surface-card rules-panel rules-caps"><h3>Category limits</h3><dl data-category-caps></dl><p id="rulesBudget" class="rules-note"></p></article>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -264,7 +330,7 @@
     </form>
   </dialog>
 
-  <dialog id="claimDialog" class="claim-dialog"><form id="claimForm" method="dialog"><div class="dialog-header"><div><p class="eyebrow">NEW SUBMISSION</p><h2>Add a claim</h2></div><button type="button" class="close-button" id="closeDialog">×</button></div><div class="form-grid"><label>Merchant<input id="claimMerchant" required placeholder="e.g. Metro Rail" /></label><label>Reference<input id="claimReference" required placeholder="UPI / bank reference" /></label><label>Amount (₹)<input id="claimAmount" required inputmode="decimal" placeholder="0.00" /></label><label>Category<select id="claimCategory"><option>Travel</option><option>Meals</option><option>Supplies</option><option>Software</option><option>Wellness</option><option>Other</option></select></label><label>Claim date<input id="claimDate" type="date" required /></label><label>Receipt date<input id="claimReceiptDate" type="date" /></label><label>Receipt amount (₹)<input id="claimReceiptAmount" inputmode="decimal" placeholder="Optional" /></label><label>Receipt note<input id="claimNote" placeholder="Optional context" /></label></div><div class="rule-preview"><span>✓</span><div><strong>Pre-flight audit</strong><p>Duplicate references, date mismatches, receipt totals and budget limits are checked automatically.</p></div></div><p id="claimError" class="auth-error hidden" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialog">Cancel</button><button class="primary-button" type="submit">Run audit & save</button></div></form></dialog>
+  <dialog id="claimDialog" class="claim-dialog"><form id="claimForm" method="dialog"><div class="dialog-header"><div><p class="eyebrow">NEW SUBMISSION</p><h2>Add a claim</h2></div><button type="button" class="close-button" id="closeDialog">×</button></div><div class="form-grid"><label>Merchant<input id="claimMerchant" required placeholder="e.g. Metro Rail" /></label><label>Reference<input id="claimReference" required placeholder="UPI / bank reference" /></label><label>Amount (₹)<input id="claimAmount" required inputmode="decimal" placeholder="0.00" /></label><label>Category<select id="claimCategory"><option>Travel</option><option>Meals</option><option>Supplies</option><option>Software</option><option>Wellness</option><option>Other</option></select></label><label>Claim date<input id="claimDate" type="date" required /></label><label>Receipt date<input id="claimReceiptDate" type="date" /></label><label>Receipt amount (₹)<input id="claimReceiptAmount" inputmode="decimal" placeholder="Optional" /></label><label>Receipt note<input id="claimNote" placeholder="Optional context" /></label></div><p id="claimLimits" class="form-note"></p><div class="rule-preview"><span>✓</span><div><strong>Pre-flight audit</strong><p>Duplicate references, date mismatches, receipt totals and budget limits are checked automatically.</p></div></div><p id="claimError" class="auth-error hidden" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialog">Cancel</button><button class="primary-button" type="submit">Run audit & save</button></div></form></dialog>
   <script src="/appearance.js"></script>
   <script src="/landing.js"></script>
   <script src="/csv.js"></script>
