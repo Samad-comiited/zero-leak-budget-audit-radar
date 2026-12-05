@@ -1,0 +1,17 @@
+{
+  "name": "zero-leak-budget-audit-radar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Competition-ready budget audit radar with deterministic checks and optional Groq receipt intelligence.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
