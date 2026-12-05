@@ -150,7 +150,7 @@
         </div>
         <details class="landing-detail">
           <summary>Where does AI fit?</summary>
-          <p>Receipt Intelligence can suggest fields from pasted receipt text when Groq is configured. You can use local parsing or enter the fields yourself. The audit rules make the approval decision.</p>
+          <p>Upload a receipt or UPI screenshot to suggest claim details. Scan in your browser or use AI-assisted scanning when it’s available. The same audit rules apply to every submitted claim.</p>
         </details>
       </section>
 
@@ -249,7 +249,6 @@
         <button class="nav-item active" data-section="overview" aria-current="page"><span class="nav-icon">⌂</span>Overview</button>
         <button class="nav-item" data-section="transactions"><span class="nav-icon">↗</span>Transactions <b id="transactionBadge">0</b></button>
         <button class="nav-item" data-section="allocation"><span class="nav-icon">◫</span>Budget allocation</button>
-        <button class="nav-item" data-section="scanner"><span class="nav-icon">✦</span>Receipt intelligence</button>
         <button class="nav-item" data-section="radar"><span class="nav-icon">◎</span>Audit radar</button>
         <button class="nav-item" data-section="vault"><span class="nav-icon">◇</span>Disputed vault <b id="vaultBadge">0</b></button>
         <button class="nav-item" data-section="reports"><span class="nav-icon">▤</span>Reports</button>
@@ -301,33 +300,45 @@
         <div class="surface-card table-card"><div class="card-heading"><div><p class="eyebrow">RECENT ACTIVITY</p><h3>Latest claims</h3></div><button class="quiet-button" data-go="transactions">View all</button></div><div class="table-wrap"><table><thead><tr><th>Claim</th><th>Merchant</th><th>Category</th><th>Reference</th><th>Amount</th><th>Audit result</th></tr></thead><tbody id="recentTable"></tbody></table></div></div>
       </section>
 
-      <section id="transactionsSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">CLAIM LEDGER</p><h2>Transactions</h2><p class="muted">Every row is checked before it touches your approved balance.</p></div><div class="heading-actions"><label class="secondary-button import-label">⇧ Import CSV<input id="csvInput" type="file" accept=".csv,text/csv" hidden /></label><button id="newClaimButton" class="primary-button">+ New claim</button></div></div><div class="filter-row"><div class="search-box">⌕<input id="transactionSearch" placeholder="Search merchant, reference or claim" /></div><select id="statusFilter"><option value="all">All statuses</option><option value="approved">Approved</option><option value="disputed">In dispute</option></select><select id="categoryFilter"><option value="all">All categories</option></select></div><div class="surface-card table-card"><div class="table-wrap"><table><thead><tr><th>Claim / date</th><th>Merchant</th><th>Category</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody id="transactionsTable"></tbody></table></div></div></section>
+      <section id="transactionsSection" class="page-section">
+        <div class="page-heading"><div><p class="eyebrow">CLAIM LEDGER</p><h2>Transactions</h2><p class="muted">Every row is checked before it touches your approved balance.</p></div>
+          <div class="heading-actions">
+            <label class="secondary-button import-label">⇧ Import CSV<input id="csvInput" type="file" accept=".csv,text/csv" hidden /></label>
+            <button class="secondary-button" data-go="scanner" type="button">Scan receipt</button>
+            <button id="newClaimButton" class="primary-button" type="button">+ New claim</button>
+          </div>
+        </div>
+        <div class="filter-row"><div class="search-box">⌕<input id="transactionSearch" placeholder="Search merchant, reference or claim" /></div><select id="statusFilter"><option value="all">All statuses</option><option value="approved">Approved</option><option value="disputed">In dispute</option></select><select id="categoryFilter"><option value="all">All categories</option></select></div>
+        <div class="surface-card table-card"><div class="table-wrap"><table><thead><tr><th>Claim / date</th><th>Merchant</th><th>Category</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody id="transactionsTable"></tbody></table></div></div>
+      </section>
 
       <section id="scannerSection" class="page-section">
         <div class="page-heading">
-          <div><h2>Receipt intelligence</h2><p class="muted">Read a receipt image or paste text to fill in an editable claim.</p></div>
+          <div><h2>Receipt upload</h2><p class="muted">Scan a receipt or UPI screenshot to fill in an editable claim.</p></div>
+          <button class="secondary-button" data-go="transactions" type="button">Back to transactions</button>
         </div>
         <div class="scanner-grid">
           <article class="surface-card scanner-input">
             <div class="receipt-upload">
               <h3>Scan a receipt</h3>
-              <p>PNG, JPEG or WebP, up to 10 MB. Images are read in your browser.</p>
+              <p>PNG, JPEG or WebP, up to 10 MB.</p>
+              <p id="scannerMode" class="form-note">Images are scanned in your browser.</p>
               <label class="receipt-file-label">Receipt image<input id="receiptImage" type="file" accept="image/png,image/jpeg,image/webp" /></label>
-              <label id="imageAiLabel" class="receipt-check hidden"><input id="imageAi" type="checkbox" /> Send scanned text to Groq for help finding missing fields</label>
               <button id="sampleReceipt" type="button" class="secondary-button">Scan sample image</button>
+              <img id="receiptPreview" class="receipt-preview hidden" alt="Selected receipt preview" />
               <p id="receiptScanStatus" class="scan-status" role="status"></p>
               <progress id="receiptScanProgress" class="scan-progress hidden" max="100" aria-label="Receipt scan progress"></progress>
             </div>
             <details id="receiptTextPanel" class="receipt-text-panel">
               <summary>View or paste receipt text</summary>
               <textarea id="receiptText" aria-label="Receipt text" rows="7" placeholder="Paste receipt text here"></textarea>
-              <div class="scanner-actions"><button id="localParse" type="button" class="secondary-button">Parse text locally</button><button id="aiParse" type="button" class="secondary-button">Find fields with Groq</button></div>
-              <p id="scannerMode" class="form-note">Local parsing works without external services.</p>
+              <div class="scanner-actions"><button id="localParse" type="button" class="secondary-button">Use pasted text</button></div>
             </details>
           </article>
           <article class="surface-card extraction-card">
             <div class="card-heading"><h3>Detected receipt fields</h3><span id="extractionStatus" class="status-label neutral">Waiting</span></div>
             <div id="extractedFields" class="extracted-fields"><div class="empty-state">Scan an image or paste text to see the detected fields.</div></div>
+            <p id="receiptReview" class="scan-review hidden" role="status"></p>
             <button id="useReceipt" class="primary-button hidden" type="button">Open prefilled claim</button>
             <div class="guardrail"><span>✓</span><div><strong>Review the detected fields</strong><p>Confirm the values before saving. The audit runs when you submit the claim.</p></div></div>
           </article>
@@ -377,9 +388,11 @@
     <form id="claimForm" method="dialog">
       <div class="dialog-header"><h2>Add a claim</h2><button type="button" class="close-button" id="closeDialog" aria-label="Close claim">×</button></div>
       <div class="receipt-upload claim-upload">
+        <p id="claimScannerMode" class="form-note">Images are scanned in your browser.</p>
         <label class="receipt-file-label">Receipt image (optional)<input id="claimImage" type="file" accept="image/png,image/jpeg,image/webp" /></label>
-        <label id="claimImageAiLabel" class="receipt-check hidden"><input id="claimImageAi" type="checkbox" /> Send scanned text to Groq to find missing fields</label>
+        <img id="claimReceiptPreview" class="receipt-preview hidden" alt="Attached receipt preview" />
         <p id="claimScanStatus" class="scan-status" role="status">A scan fills blank fields for you to review.</p>
+        <p id="claimScanReview" class="scan-review hidden" role="status"></p>
         <progress id="claimScanProgress" class="scan-progress hidden" max="100" aria-label="Claim receipt scan progress"></progress>
       </div>
       <div class="form-grid">

@@ -36,6 +36,17 @@ test('receipt parsing recognizes labeled INR totals and Indian dates without tre
   });
   assert.equal(parseText('CORNER STORE\nSubtotal: INR 12.00\nTax: INR 1.00').amount, '');
   assert.equal(parseText('Date: 31/02/2026').date, '');
-  assert.equal(mergeFields(result, { amount: '10.00', category: 'Travel' }).amount, '1285.75');
-  assert.equal(mergeFields({ ...result, reference: '' }, { reference: 'UPI-ABCD1234' }).reference, 'UPI-ABCD1234');
+  const scan = mergeFields(result, { amount: '10.00', category: 'Travel' });
+  assert.equal(scan.fields.category, 'Travel');
+  assert.deepEqual(scan.conflicts, [{ key: 'amount', local: '1285.75', ai: '10.00' }]);
+  assert.equal(mergeFields({ ...result, reference: '' }, { reference: 'UPI-ABCD1234' }).fields.reference, 'UPI-ABCD1234');
+});
+
+test('UPI parsing favors the recipient and bank reference over payer and app transaction details', () => {
+  const receipt = parseText('Google Pay\nPayment successful\nPaid to\nMetro Rail\nINR 420.00\n5 December 2026, 10:42 AM\nGoogle transaction ID: APP12765\nUPI transaction ID\n6205103312');
+  assert.deepEqual(receipt, {
+    merchant: 'Metro Rail', date: '2026-12-05', amount: '420.00',
+    reference: '6205103312', category: '', confidence: null,
+  });
+  assert.equal(parseText('Payment successful\n₹120.00\n₹100.00').amount, '');
 });

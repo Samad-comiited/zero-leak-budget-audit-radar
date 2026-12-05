@@ -27,9 +27,9 @@ The server converts claim amounts to integer paise and checks the payment refere
 
 ## Receipt images and autofill
 
-Choose a PNG, JPEG, or WebP image up to 10 MB in **Receipt intelligence** or attach it while adding a claim. The English OCR model runs in the browser from bundled Tesseract assets. The scanner proposes a merchant, total, receipt date, and payment reference. Autofill preserves existing values and leaves the claim editable. The sample receipt button scans an example image.
+Choose a PNG, JPEG, or WebP image up to 10 MB in **Transactions → Scan receipt** or attach it while adding a claim. The browser reads the image using bundled English OCR, including a contrast adjustment for dark screenshots. The scanner proposes the merchant, final total, receipt date, and payment reference. The sample receipt button scans a synthetic UPI screenshot locally.
 
-Personal workspaces can opt into Groq to help find missing fields in the extracted text. The browser keeps the image local. Only the OCR text and available expense-area names are sent for AI assistance when selected.
+When Groq is configured, uploading an image in a personal workspace also sends a resized copy to Groq to help read the receipt. ZERO LEAK saves only the claim fields the user submits. Autofill preserves fields the user has entered and leaves differences between the two readings for manual review. If Groq is unavailable, local OCR and manual entry are available.
 
 ## Budget allocation and overlap checks
 
@@ -37,13 +37,13 @@ Use **Budget allocation** or **Add an expense area** in a claim to create a cate
 
 The server checks normalized names, established aliases, and parent/child wording before creating an area. For example, Car and Auto fares belong under Travel, and Staff Lunch belongs under Meals. With Groq configured, a personal workspace can opt into a semantic check that compares the proposed name and description with its saved areas. Local checks remain available without Groq, and the form directs an overlapping name to its existing area.
 
-## Optional Groq receipt intelligence
+## AI configuration
 
-The frontend calls `/api/receipt-intelligence`. The server reads `GROQ_API_KEY` and `GROQ_MODEL` from the process environment and never exposes the credential to the browser. The endpoint requires the authenticated session. Without a key, the local parser remains available.
+The authenticated `/api/receipts/scan` endpoint reads `GROQ_API_KEY` and `GROQ_VISION_MODEL` on the server. Configure an image-capable Groq model for scanning. `GROQ_MODEL` controls the separate text model used for category comparisons. The audit rules independently determine all claim outcomes.
 
 ```powershell
-Copy-Item .env.example .env
 $env:GROQ_API_KEY = "your-groq-key"
+$env:GROQ_VISION_MODEL = "qwen/qwen3.8-27b"
 $env:GROQ_MODEL = "llama-3.1-8b-instant"
 npm start
 ```
@@ -53,8 +53,8 @@ Do not commit `.env` or paste a live credential into source, screenshots, logs, 
 ## Hosted database + frontend/backend deployment
 
 1. Create a hosted PostgreSQL database with Neon, Supabase, Railway, or another PostgreSQL provider and copy its pooled `DATABASE_URL`.
-2. Create a private Vercel project from this folder. The included `vercel.json` sends the same deployment to the Node backend, so the frontend and API share one origin.
-3. Add `DATABASE_URL`, `GROQ_API_KEY` (optional), `GROQ_MODEL`, and `NODE_ENV=production` as Vercel environment variables. Do not add secrets to the repository.
+2. Import the GitHub repository into Vercel. The included `vercel.json` serves the frontend and Node API from the same origin. You can also create and connect Neon to the Vercel project through the Vercel Marketplace.
+3. Add `DATABASE_URL` to the project's Production environment, or use the value injected by the Neon integration. To enable AI, add `GROQ_API_KEY` and optionally set `GROQ_VISION_MODEL` and `GROQ_MODEL`.
 4. Deploy. On the first request/start, the backend creates the tables shown in `db/schema.sql`, seeds the demo account and claims, and then serves the dashboard.
 
 With PostgreSQL configured, each account can sign in from another device and access its saved budget and ledger.
@@ -63,6 +63,3 @@ With PostgreSQL configured, each account can sign in from another device and acc
 
 Use `merchant,reference,amount,date,category` as headers. Add `receiptDate`, `receiptAmount`, or `note` as needed. Dates use `YYYY-MM-DD`. The server audits up to 250 rows per upload in CSV order. Download reports as CSV from the Reports screen or the top bar.
 
-## Vercel
-
-The included `vercel.json` routes the Node server as a Vercel function. Import this folder as a private Vercel project, set `DATABASE_URL`, `GROQ_API_KEY` and optionally `GROQ_MODEL` in the project environment variables, then deploy. Never put the key in `public/` or frontend code.

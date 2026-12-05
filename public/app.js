@@ -9,12 +9,13 @@ function balances(){ const approved = state.transactions.filter(t=>t.status==='a
 function showToast(message, type='success'){ const node=document.createElement('div'); node.className=`toast ${type}`; node.textContent=message; document.getElementById('toastRegion').appendChild(node); setTimeout(()=>node.remove(),4200); }
 function setSection(section) {
   state.section = section;
+  const navSection = section === 'scanner' ? 'transactions' : section;
   const page = document.getElementById(section + 'Section');
   for (const candidate of document.querySelectorAll('.page-section')) {
     candidate.classList.toggle('active-section', candidate === page);
   }
   for (const item of document.querySelectorAll('.nav-item')) {
-    const active = item.dataset.section === section;
+    const active = item.dataset.section === navSection;
     item.classList.toggle('active', active);
     if (active) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -29,6 +30,10 @@ function openClaim(receipt = null) {
   const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
   element('claimForm').reset();
   element('claimDate').value = receipt?.date || localDate.toISOString().slice(0, 10);
+  claimDateEdited = false;
+  claimCategoryEdited = false;
+  setReceiptPreview('claimReceiptPreview');
+  showError('claimScanReview');
   element('claimScanStatus').textContent = 'A scan fills blank fields for you to review.';
   element('claimScanProgress').classList.add('hidden');
   if (receipt) {
@@ -197,40 +202,25 @@ function renderAllocation() {
   element('workspaceRuleCaps').replaceChildren(...limits);
 }
 
-function showExtraction(fields, status) {
+const receiptFieldLabels = {
+  merchant: 'Merchant', amount: 'Amount', date: 'Receipt date', reference: 'Payment reference',
+  category: 'Suggested expense area',
+};
+
+function showExtraction(fields, status, conflicts = []) {
   state.receipt = fields;
-  element('useReceipt').classList.toggle('hidden', ![fields.merchant, fields.amount, fields.date, fields.reference].some(Boolean));
+  const hasValues = Object.keys(receiptFieldLabels).some((key) => fields[key]);
+  const disputed = new Set(conflicts.map(({ key }) => key));
+  element('useReceipt').classList.toggle('hidden', !hasValues && !conflicts.length);
   const badge = element('extractionStatus');
   badge.textContent = status;
-  badge.className = 'status-label approved';
-  const entries = [
-    ['Merchant', fields.merchant], ['Amount', fields.amount ? '₹' + fields.amount : ''],
-    ['Receipt date', fields.date], ['Payment reference', fields.reference], ['Suggested expense area', fields.category],
-  ];
-  if (Number.isFinite(fields.confidence)) entries.push(['Text confidence', Math.round(fields.confidence * 100) + '%']);
-  element('extractedFields').innerHTML = entries.map(([key, value]) =>
-    '<div class="extracted-field"><span>' + key + '</span><strong>' + escapeHtml(value || 'Not found') + '</strong></div>'
-  ).join('');
-}
-
-async function aiParse() {
-  const text = element('receiptText').value.trim();
-  if (!text) return showToast('Scan an image or paste receipt text first.', 'warning');
-  const button = element('aiParse');
-  button.disabled = true;
-  try {
-    const response = await api('/api/receipt-intelligence', { method: 'POST', body: { text: text.slice(0, 12000) } });
-    if (response.available) showExtraction(ReceiptCapture.mergeFields(ReceiptCapture.parseText(text), response.fields), 'OCR + AI');
-    else {
-      showExtraction(ReceiptCapture.parseText(text), 'Local fallback');
-      showToast(response.message, 'warning');
-    }
-  } catch {
-    showExtraction(ReceiptCapture.parseText(text), 'Local fallback');
-    showToast('Groq could not respond. The local results are ready.', 'warning');
-  } finally {
-    button.disabled = !state.aiAvailable;
-  }
+  badge.className = 'status-label neutral';
+  element('extractedFields').innerHTML = Object.entries(receiptFieldLabels).map(([key, label]) => {
+    const value = fields[key];
+    const display = disputed.has(key) ? 'Check image' : value && (key === 'amount' ? '₹' + value : value);
+    return '<div class="extracted-field"><span>' + label + '</span><strong>' + escapeHtml(display || 'Not found') + '</strong></div>';
+  }).join('');
+  showError('receiptReview', reviewMessage(conflicts));
 }
 function exportCsv() {
   const columns = [
@@ -321,11 +311,11 @@ function showWorkspace() {
   element('addClaimCategory').classList.toggle('hidden', !canEditAllocations());
   element('sampleTools').classList.toggle('hidden', !user.demo);
   element('logoutButton').textContent = user.guest ? 'Leave demo' : 'Log out';
-  element('aiParse').disabled = !state.aiAvailable;
-  for (const label of ['imageAiLabel', 'claimImageAiLabel']) element(label).classList.toggle('hidden', !state.aiAvailable);
-  element('scannerMode').textContent = state.aiAvailable
-    ? 'Groq receives the receipt text when you choose AI assistance.'
-    : 'Image OCR and text parsing are available locally. Groq requires a configured personal workspace.';
+  for (const id of ['scannerMode', 'claimScannerMode']) {
+    element(id).textContent = state.aiAvailable
+      ? 'Uploading sends a resized image to Groq for AI autofill. ZERO LEAK saves only the claim fields you submit.'
+      : 'Images are scanned in your browser.';
+  }
   showView(appView);
   setSection('overview');
   element('welcomeTitle').focus({ preventScroll: true });
@@ -406,6 +396,9 @@ function resetWorkspaceInputs() {
   element('receiptImage').value = '';
   element('receiptScanStatus').textContent = '';
   element('receiptScanProgress').classList.add('hidden');
+  setReceiptPreview('receiptPreview');
+  setReceiptPreview('claimReceiptPreview');
+  showError('receiptReview');
   element('extractionStatus').textContent = 'Waiting';
   element('extractionStatus').className = 'status-label neutral';
   element('useReceipt').classList.add('hidden');
@@ -615,9 +608,11 @@ element('localParse').addEventListener('click', () => {
   showExtraction(ReceiptCapture.parseText(text), 'Local text');
   showToast('Local receipt parser completed.');
 });
-element('aiParse').addEventListener('click', aiParse);
 element('useReceipt').addEventListener('click', () => {
-  if (state.receipt) openClaim(state.receipt);
+  if (state.receipt) {
+    openClaim(state.receipt);
+    showError('claimScanReview', element('receiptReview').textContent);
+  }
 });
 
 function canEditAllocations() {
@@ -722,62 +717,87 @@ function fillBlankReceiptFields(fields) {
 let scanVersion = 0;
 let scanInProgress = false;
 let activeScan = '';
+let claimDateEdited = false;
+let claimCategoryEdited = false;
+
+function setReceiptPreview(id, canvas) {
+  const preview = element(id);
+  preview.classList.toggle('hidden', !canvas);
+  if (canvas) preview.src = canvas.toDataURL('image/jpeg', .7);
+  else preview.removeAttribute('src');
+}
+
+function reviewMessage(conflicts) {
+  if (!conflicts.length) return '';
+  const pairs = conflicts.map(({ key, local, ai }) =>
+    receiptFieldLabels[key] + ' reads “' + local + '” or “' + ai + '”'
+  );
+  return 'Check the image and enter these fields yourself. ' + pairs.join('. ') + '.';
+}
 
 async function scanReceipt(image, source) {
   if (!image || scanInProgress) return;
   const claim = source === 'claim';
   const status = element(claim ? 'claimScanStatus' : 'receiptScanStatus');
   const progress = element(claim ? 'claimScanProgress' : 'receiptScanProgress');
-  const useAi = state.aiAvailable && element(claim ? 'claimImageAi' : 'imageAi').checked;
+  const preview = claim ? 'claimReceiptPreview' : 'receiptPreview';
+  const useAi = state.aiAvailable && image instanceof Blob;
   const version = ++scanVersion;
   const isCurrent = () => version === scanVersion && (!claim || element('claimDialog').open);
   scanInProgress = true;
   activeScan = source;
-  const controls = ['receiptImage', 'claimImage', 'sampleReceipt'].map(element);
+  const controls = ['receiptImage', 'claimImage', 'sampleReceipt', 'localParse'].map(element);
   controls.forEach((control) => { control.disabled = true; });
   const submit = element('claimForm').querySelector('button[type="submit"]');
   if (claim) submit.disabled = true;
   progress.value = 0;
   progress.classList.remove('hidden');
   status.textContent = 'Starting the image scanner…';
+  setReceiptPreview(preview);
+  if (claim) showError('claimScanReview');
+  else {
+    element('receiptText').value = '';
+    showExtraction({}, 'Scanning');
+  }
   try {
-    const { text, fields: localFields } = await ReceiptCapture.scan(image, ({ status: stage, progress: part }) => {
+    const canvas = await ReceiptCapture.prepare(image);
+    if (!isCurrent()) return;
+    setReceiptPreview(preview, canvas);
+    const localScan = ReceiptCapture.scan(canvas, ({ status: stage, progress: part }) => {
       if (!isCurrent()) return;
       const reading = stage === 'recognizing text';
       progress.value = reading ? Math.round(34 + 64 * part) : Math.max(progress.value, Math.round(30 * part));
       status.textContent = reading ? 'Reading receipt text… ' + Math.round(part * 100) + '%' : 'Preparing the receipt scanner…';
     });
+    const jpeg = useAi ? ReceiptCapture.visionPayload(canvas) : '';
+    const aiScan = jpeg ? api('/api/receipts/scan', { method: 'POST', body: { image: jpeg } }) : null;
+    const [local, ai] = await Promise.allSettled([localScan, aiScan]);
     if (!isCurrent()) return;
 
-    let fields = localFields;
-    let label = 'Image OCR';
-    if (useAi) {
-      status.textContent = 'Checking for missing fields with Groq…';
-      try {
-        const result = await api('/api/receipt-intelligence', { method: 'POST', body: { text: text.slice(0, 12000) } });
-        if (result.available) {
-          fields = ReceiptCapture.mergeFields(fields, result.fields);
-          label = 'OCR + AI';
-        } else {
-          label = 'Local OCR (Groq unavailable)';
-        }
-      } catch {
-        label = 'Local OCR (Groq unavailable)';
-      }
-    }
-    if (!isCurrent()) return;
-
+    const { fields, conflicts } = ReceiptCapture.mergeFields(local.value?.fields, ai.value?.fields);
+    for (const { key } of conflicts) fields[key] = '';
+    const hasValues = Object.keys(receiptFieldLabels).some((key) => fields[key]);
     progress.value = 100;
     if (claim) {
       fillBlankReceiptFields(fields);
-      status.textContent = label + ' filled blank receipt and claim fields. Check the claim date and amount before saving.';
+      if (!claimDateEdited && fields.date) element('claimDate').value = fields.date;
+      if (!claimCategoryEdited && Object.hasOwn(state.categoryLimits, fields.category)) {
+        element('claimCategory').value = fields.category;
+        showClaimLimits();
+      }
+      showError('claimScanReview', reviewMessage(conflicts));
     } else {
-      element('receiptText').value = text;
-      showExtraction(fields, label);
-      status.textContent = label + ' complete. Review the fields or open a prefilled claim.';
+      element('receiptText').value = local.value?.text || '';
+      showExtraction(fields, hasValues || conflicts.length ? 'Review fields' : 'Try another image', conflicts);
     }
+    status.textContent = hasValues || conflicts.length
+      ? 'Scan complete. Review the merchant, amount, date and reference against the image.'
+      : 'No claim details found. Try a clearer image or enter the fields manually.';
   } catch (error) {
-    if (isCurrent()) status.textContent = error.message || 'The image could not be read. Try a sharper image.';
+    if (isCurrent()) {
+      status.textContent = error.message || 'The image could not be read. Try a sharper image.';
+      if (!claim) showExtraction({}, 'Try another image');
+    }
   } finally {
     if (isCurrent()) progress.classList.add('hidden');
     if (claim) submit.disabled = false;
@@ -798,8 +818,11 @@ element('claimImage').addEventListener('change', (event) => {
   scanReceipt(image, 'claim');
 });
 element('sampleReceipt').addEventListener('click', () => scanReceipt(ReceiptCapture.sampleImage(), 'scanner'));
+element('claimDate').addEventListener('input', () => { claimDateEdited = true; });
+element('claimCategory').addEventListener('change', () => { claimCategoryEdited = true; });
 element('claimDialog').addEventListener('close', () => {
   if (activeScan === 'claim') scanVersion += 1;
+  setReceiptPreview('claimReceiptPreview');
 });
 window.addEventListener('hashchange', showRoute);
 showRoute();
