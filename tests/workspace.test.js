@@ -103,6 +103,55 @@ test('personal claims and budgets persist separately from the sample and other a
   assert.equal((await another('/api/transactions', 'GET', undefined, true)).body.transactions.length, 6);
   assert.equal((await personal('/api/transactions', 'DELETE', undefined, true)).body.budgetPaise, 65000000);
   assert.equal((await personal('/api/transactions')).body.transactions.length, 3);
+
+  const overlap = await personal('/api/workspace/categories', 'POST', { name: 'Car / Auto', limit: '100' });
+  assert.equal(overlap.status, 409);
+  assert.equal(overlap.body.existingCategory, 'Travel');
+  const aliasClaim = await personal('/api/transactions', 'POST', { ...claim, reference: 'ALIAS-TEST-102', category: 'Car / Auto' });
+  assert.equal(aliasClaim.body.transaction.category, 'Travel');
+
+  const category = { name: 'Stage Production', limit: '201.15', description: 'Staging, sound and event production' };
+  assert.equal((await personal('/api/workspace/categories', 'POST', category)).status, 201);
+  const subcategory = await personal('/api/workspace/categories', 'POST', { name: 'Stage Productions Rental', limit: '30' });
+  assert.equal(subcategory.status, 409);
+  assert.equal(subcategory.body.existingCategory, 'Stage Production');
+  assert.ok(!Object.hasOwn((await another('/api/transactions')).body.categoryLimits, 'Stage Production'));
+
+  const stage = {
+    ...claim, category: 'stage production', reference: 'STAGE-001', receiptAmount: '201.15', amount: '201.15',
+  };
+  const exact = await personal('/api/transactions', 'POST', stage);
+  assert.equal(exact.body.transaction.status, 'approved');
+  const breach = await personal('/api/transactions/import', 'POST', {
+    claims: [{ ...stage, reference: 'STAGE-002', amount: '0.01', receiptAmount: '0.01' }],
+  });
+  assert.deepEqual(breach.body.transactions[0].auditReasons, ['Stage Production budget limit exceeded by 1 paise']);
+  assert.equal((await personal('/api/workspace/categories', 'PATCH', { ...category, limit: '201.14' })).status, 400);
+  assert.equal((await personal('/api/workspace/categories', 'PATCH', { ...category, limit: '350.00' })).body.categoryLimits['Stage Production'], 35000);
+  assert.equal((await personal('/api/transactions')).body.categorySettings['Stage Production'].description, category.description);
+
+  const nativeFetch = global.fetch;
+  process.env.GROQ_API_KEY = 'mock-key-for-unit-tests';
+  context.mock.method(global, 'fetch', (url, options) => {
+    if (url !== 'https://api.groq.com/openai/v1/chat/completions') return nativeFetch(url, options);
+    const { messages } = JSON.parse(options.body);
+    const { proposed, categories } = JSON.parse(messages[1].content);
+    const existingId = categories.find(({ name }) => name === 'Stage Production').id;
+    assert.equal(proposed.name, 'Show Design');
+    return Promise.resolve(Response.json({
+      choices: [{ message: { content: JSON.stringify({ relationship: 'subcategory', existingId, confidence: .96 }) } }],
+    }));
+  });
+  const aiOverlap = await personal('/api/workspace/categories', 'POST', { name: 'Show Design', limit: '100.00', useAi: true });
+  assert.equal(aiOverlap.status, 409);
+  assert.equal(aiOverlap.body.match, 'ai');
+  assert.equal(aiOverlap.body.existingCategory, 'Stage Production');
+  assert.equal((await personal('/api/transactions')).body.categorySettings['Show Design'], undefined);
+  delete process.env.GROQ_API_KEY;
+
+  const language = await fetch(origin + '/ocr-assets/eng.traineddata.gz');
+  assert.equal(language.ok, true);
+  assert.ok((await language.arrayBuffer()).byteLength > 1000000);
 });
 
 test('CSV preserves quoted amounts, quotes, and line breaks and rejects malformed rows', () => {

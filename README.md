@@ -7,6 +7,7 @@ Competition-ready local website for transparent expense auditing. It includes a 
 Requirements: Node.js 20 or newer.
 
 ```powershell
+npm ci
 npm test
 npm start
 ```
@@ -22,7 +23,19 @@ The server stores personal, guest, and legacy sample claims separately. Without 
 
 ## Deterministic audit rules
 
-The server converts claim amounts to integer paise and checks the payment reference, supplied receipt dates and amounts, category limits, and the workspace total budget. The approved balance changes only for approved claims. The disputed vault lists each rule a claim triggered. **Audit rules** shows the exact categories and checks in the app. The guest demo uses local receipt parsing. A signed-in workspace can also use Groq when configured.
+The server converts claim amounts to integer paise and checks the payment reference, supplied receipt dates and amounts, expense area caps, and the workspace total budget. The approved balance changes only for approved claims. The disputed vault lists each rule a claim triggered. **Audit rules** shows the workspace's caps and checks.
+
+## Receipt images and autofill
+
+Choose a PNG, JPEG, or WebP image up to 10 MB in **Receipt intelligence** or attach it while adding a claim. The English OCR model runs in the browser from bundled Tesseract assets. The scanner proposes a merchant, total, receipt date, and payment reference. Autofill preserves existing values and leaves the claim editable. The sample receipt button scans an example image.
+
+Personal workspaces can opt into Groq to help find missing fields in the extracted text. The browser keeps the image local. Only the OCR text and available expense-area names are sent for AI assistance when selected.
+
+## Budget allocation and overlap checks
+
+Use **Budget allocation** or **Add an expense area** in a claim to create a category with its own cap. The selector, CSV audit, reports, and audit rules use the same saved areas. Caps share the workspace total and cannot be lowered below previously approved spend in the area.
+
+The server checks normalized names, established aliases, and parent/child wording before creating an area. For example, Car and Auto fares belong under Travel, and Staff Lunch belongs under Meals. With Groq configured, a personal workspace can opt into a semantic check that compares the proposed name and description with its saved areas. Local checks remain available without Groq, and the form directs an overlapping name to its existing area.
 
 ## Optional Groq receipt intelligence
 

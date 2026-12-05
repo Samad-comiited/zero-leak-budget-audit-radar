@@ -1,4 +1,4 @@
-const state = { transactions: [], section: 'overview', user: null, budgetPaise: 0, database: false, categoryLimits: {}, receipt: null };
+const state = { transactions: [], section: 'overview', user: null, budgetPaise: 0, database: false, categoryLimits: {}, categorySettings: {}, aiAvailable: false, receipt: null };
 function money(paise){ const sign = paise < 0 ? '-' : ''; return `${sign}₹${Math.abs(Math.round(paise || 0) / 100).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:2})}`; }
 function displayReason(reason) {
   return reason.replace(/(\d+) paise\b/g, (_, amount) => money(Number(amount)));
@@ -24,16 +24,24 @@ function setSection(section) {
   window.scrollTo({ top: 0, behavior: 'instant' });
   render();
 }
-function openClaim() {
+function openClaim(receipt = null) {
   const now = new Date();
   const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-  document.getElementById('claimDate').value = localDate.toISOString().slice(0, 10);
+  element('claimForm').reset();
+  element('claimDate').value = receipt?.date || localDate.toISOString().slice(0, 10);
+  element('claimScanStatus').textContent = 'A scan fills blank fields for you to review.';
+  element('claimScanProgress').classList.add('hidden');
+  if (receipt) {
+    fillBlankReceiptFields(receipt);
+    if (Object.hasOwn(state.categoryLimits, receipt.category)) element('claimCategory').value = receipt.category;
+    element('claimScanStatus').textContent = 'Receipt suggestions added. Review them before saving.';
+  }
   showError('claimError');
   showClaimLimits();
   document.getElementById('claimDialog').showModal();
 }
 function closeClaim(){ document.getElementById('claimDialog').close(); }
-function render(){ renderMetrics(); renderChart(); renderTables(); renderRadar(); renderVault(); renderReports(); renderFilters(); }
+function render(){ renderMetrics(); renderChart(); renderTables(); renderRadar(); renderVault(); renderReports(); renderFilters(); renderAllocation(); }
 function renderMetrics() {
   const { approved, disputed, approvedPaise, disputedPaise } = balances();
   const approvalRate = state.transactions.length
@@ -76,14 +84,14 @@ function renderChart() {
   const peak = Math.max(1, ...totals.values());
   function column([category, total]) {
     const height = total ? Math.max(2, total / peak * 112) : 0;
-    return '<div class="chart-column" title="' + category + ': ' + money(total) + '">' +
+    return '<div class="chart-column" title="' + escapeHtml(category) + ': ' + money(total) + '">' +
       '<div class="chart-bar" style="height:' + height + 'px"><span>' + money(total) + '</span></div>' +
-      '<div class="chart-label">' + category + '</div></div>';
+      '<div class="chart-label">' + escapeHtml(category) + '</div></div>';
   }
 
   document.getElementById('categoryChart').innerHTML = [...totals].map(column).join('');
   document.getElementById('chartLegend').innerHTML = [...totals].map(([category, total]) =>
-    '<span class="legend-item"><i class="legend-dot"></i>' + category + ' · ' + money(total) + '</span>'
+    '<span class="legend-item"><i class="legend-dot"></i>' + escapeHtml(category) + ' · ' + money(total) + '</span>'
   ).join('');
 }
 
@@ -114,29 +122,114 @@ function renderRadar() {
   }
 }
 function renderVault(){ const disputed=balances().disputed; document.getElementById('vaultTotal').textContent=money(balances().disputedPaise); document.getElementById('vaultGrid').innerHTML=disputed.length?disputed.map(t=>`<article class="vault-card"><span class="status-label disputed">● Quarantined</span><h3>${escapeHtml(t.merchant)}</h3><div class="vault-amount">${money(t.amountPaise)}</div><p class="claim-date">${t.id} · ${dateLabel(t.date)} · ${escapeHtml(t.reference)}</p><ul class="reason-list">${t.auditReasons.map(r=>`<li>${escapeHtml(displayReason(r))}</li>`).join('')}</ul><div class="vault-meta"><span>Risk score</span><strong>${t.riskScore}/100</strong></div></article>`).join(''):`<div class="surface-card empty-state">Your disputed vault is empty. Clean submissions appear in the approved ledger.</div>`; }
-function renderReports(){ const b=balances(); const rate=state.transactions.length?Math.round((b.approved.length/state.transactions.length)*100):0; document.getElementById('approvalRate').textContent=state.transactions.length?`${rate}%`:'—'; document.getElementById('approvalProgress').style.width=`${rate}%`; document.getElementById('protectedValue').textContent=money(b.disputedPaise); document.getElementById('reportCategories').innerHTML=Object.entries(state.categoryLimits).map(([cat,limit])=>{const total=b.approved.filter(t=>t.category===cat).reduce((s,t)=>s+t.amountPaise,0);return `<div class="report-category"><span>${cat}</span><div class="report-track"><i style="width:${Math.min(100,(total/limit)*100)}%"></i></div><strong>${Math.round((total/limit)*100)}%</strong></div>`}).join(''); document.getElementById('reportTable').innerHTML=[...state.transactions].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(t=>`<tr><td>${new Date(t.createdAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td><strong>${t.id}</strong> · ${escapeHtml(t.merchant)}</td><td>${statusBadge(t)}</td><td>${t.auditReasons.length}</td></tr>`).join(''); }
-function renderFilters(){ const select=document.getElementById('categoryFilter'); const current=select.value; select.innerHTML='<option value="all">All categories</option>'+Object.keys(state.categoryLimits).map(c=>`<option>${c}</option>`).join(''); select.value=current||'all'; }
-function parseLocal(text){ const amount=text.match(/(?:₹|INR|amount\s*[:=-]?)\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1] || text.match(/\b([\d,]+\.\d{2})\b/)?.[1] || ''; const date=text.match(/\b(20\d{2}[-/]\d{2}[-/]\d{2})\b/)?.[1]?.replaceAll('/','-') || ''; const reference=text.match(/(?:upi\s*(?:ref|reference)?|ref(?:erence)?)\s*[:#-]?\s*([a-z0-9-]{5,})/i)?.[1] || ''; const lines=text.split(/\n+/).map(x=>x.trim()).filter(Boolean); const merchant=lines.find(x=>!/(date|amount|upi|ref|inr|₹|receipt)/i.test(x)) || ''; return {merchant,amount,date,reference,category:'Other',confidence:0.72}; }
-function showExtraction(fields,status){ state.receipt=fields; element('useReceipt').classList.remove('hidden'); document.getElementById('extractionStatus').textContent=status; document.getElementById('extractionStatus').className=`status-label ${status==='Ready'?'approved':'neutral'}`; const entries=[['Merchant',fields.merchant||'Not found'],['Amount',fields.amount?`₹${fields.amount}`:'Not found'],['Date',fields.date||'Not found'],['Reference',fields.reference||'Not found'],['Category',fields.category||'Other'],['Confidence',fields.confidence?`${Math.round(Number(fields.confidence)*100)}%`:'—']]; document.getElementById('extractedFields').innerHTML=entries.map(([k,v])=>`<div class="extracted-field"><span>${k}</span><strong>${escapeHtml(v)}</strong></div>`).join(''); }
+function spentIn(category, approved = balances().approved) {
+  return approved.filter((claim) => claim.category === category).reduce((sum, claim) => sum + claim.amountPaise, 0);
+}
+
+function renderReports() {
+  const { approved, disputedPaise } = balances();
+  const rate = state.transactions.length ? Math.round(100 * approved.length / state.transactions.length) : 0;
+  element('approvalRate').textContent = state.transactions.length ? rate + '%' : '—';
+  element('approvalProgress').style.width = rate + '%';
+  element('protectedValue').textContent = money(disputedPaise);
+  element('reportCategories').innerHTML = Object.entries(state.categoryLimits).map(([category, limit]) => {
+    const percent = limit ? Math.round(100 * spentIn(category, approved) / limit) : 0;
+    return '<div class="report-category"><span>' + escapeHtml(category) + '</span>' +
+      '<div class="report-track"><i style="width:' + Math.min(100, percent) + '%"></i></div>' +
+      '<strong>' + (limit ? percent + '%' : 'Paused') + '</strong></div>';
+  }).join('');
+  element('reportTable').innerHTML = [...state.transactions].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((claim) =>
+    '<tr><td>' + new Date(claim.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) +
+    '</td><td><strong>' + escapeHtml(claim.id) + '</strong> · ' + escapeHtml(claim.merchant) +
+    '</td><td>' + statusBadge(claim) + '</td><td>' + claim.auditReasons.length + '</td></tr>'
+  ).join('');
+}
+
+function renderFilters() {
+  const options = Object.keys(state.categoryLimits);
+  const filter = element('categoryFilter');
+  const currentFilter = filter.value;
+  const claim = element('claimCategory');
+  const currentClaim = claim.value;
+  filter.replaceChildren(new Option('All expense areas', 'all'), ...options.map((name) => new Option(name, name)));
+  filter.value = options.includes(currentFilter) ? currentFilter : 'all';
+  claim.replaceChildren(...options.map((name) => new Option(name, name)));
+  if (options.includes(currentClaim)) claim.value = currentClaim;
+}
+
+function renderAllocation() {
+  const { approved, approvedPaise } = balances();
+  element('allocationTotal').textContent = money(state.budgetPaise);
+  element('allocationRemaining').textContent = money(state.budgetPaise - approvedPaise) + ' available';
+  const cards = [];
+  const limits = [];
+  for (const [name, entry] of Object.entries(state.categorySettings)) {
+    const card = document.createElement('article');
+    card.className = 'surface-card allocation-card';
+    const heading = document.createElement('h3');
+    heading.textContent = name;
+    const totals = document.createElement('p');
+    totals.textContent = money(spentIn(name, approved)) + ' approved · ' + money(entry.limitPaise) + ' cap';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'secondary-button';
+    edit.textContent = 'Edit cap';
+    edit.setAttribute('aria-label', 'Edit cap for ' + name);
+    edit.dataset.editCategory = name;
+    edit.disabled = !canEditAllocations();
+    card.append(heading);
+    if (entry.description) {
+      const description = document.createElement('p');
+      description.textContent = entry.description;
+      card.append(description);
+    }
+    card.append(totals, edit);
+    cards.push(card);
+    const line = document.createElement('div');
+    const label = document.createElement('dt');
+    const amount = document.createElement('dd');
+    label.textContent = name;
+    amount.textContent = money(entry.limitPaise);
+    line.append(label, amount);
+    limits.push(line);
+  }
+  element('allocationGrid').replaceChildren(...cards);
+  element('workspaceRuleCaps').replaceChildren(...limits);
+}
+
+function showExtraction(fields, status) {
+  state.receipt = fields;
+  element('useReceipt').classList.toggle('hidden', ![fields.merchant, fields.amount, fields.date, fields.reference].some(Boolean));
+  const badge = element('extractionStatus');
+  badge.textContent = status;
+  badge.className = 'status-label approved';
+  const entries = [
+    ['Merchant', fields.merchant], ['Amount', fields.amount ? '₹' + fields.amount : ''],
+    ['Receipt date', fields.date], ['Payment reference', fields.reference], ['Suggested expense area', fields.category],
+  ];
+  if (Number.isFinite(fields.confidence)) entries.push(['Text confidence', Math.round(fields.confidence * 100) + '%']);
+  element('extractedFields').innerHTML = entries.map(([key, value]) =>
+    '<div class="extracted-field"><span>' + key + '</span><strong>' + escapeHtml(value || 'Not found') + '</strong></div>'
+  ).join('');
+}
+
 async function aiParse() {
   const text = element('receiptText').value.trim();
-  if (!text) return showToast('Paste receipt text first.', 'warning');
+  if (!text) return showToast('Scan an image or paste receipt text first.', 'warning');
   const button = element('aiParse');
   button.disabled = true;
   try {
-    const data = await api('/api/receipt-intelligence', { method: 'POST', body: { text } });
-    if (data.available) {
-      showExtraction(data.fields, 'Ready');
-      showToast('Groq returned candidate fields.');
-    } else {
-      showExtraction(parseLocal(text), 'Local fallback');
-      showToast(data.message, 'warning');
+    const response = await api('/api/receipt-intelligence', { method: 'POST', body: { text: text.slice(0, 12000) } });
+    if (response.available) showExtraction(ReceiptCapture.mergeFields(ReceiptCapture.parseText(text), response.fields), 'OCR + AI');
+    else {
+      showExtraction(ReceiptCapture.parseText(text), 'Local fallback');
+      showToast(response.message, 'warning');
     }
   } catch {
-    showExtraction(parseLocal(text), 'Local fallback');
-    showToast('AI unavailable. Parsed the receipt locally.', 'warning');
+    showExtraction(ReceiptCapture.parseText(text), 'Local fallback');
+    showToast('Groq could not respond. The local results are ready.', 'warning');
   } finally {
-    button.disabled = Boolean(state.user?.guest);
+    button.disabled = !state.aiAvailable;
   }
 }
 function exportCsv() {
@@ -174,7 +267,9 @@ async function api(url, { method = 'GET', body, demo = Boolean(state.user?.guest
   }
   const response = await fetch(url, options);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'The request could not be completed.');
+  if (!response.ok) throw Object.assign(new Error(result.error || 'The request could not be completed.'), {
+    existingCategory: result.existingCategory, match: result.match,
+  });
   return result;
 }
 
@@ -221,12 +316,16 @@ function showWorkspace() {
   element('storageLabel').textContent = user.guest ? 'Sample data in this demo session' : user.demo ? 'Shared sample account' : state.database ? 'Saved to your account' : 'Saved on this server';
   element('resetDemo').classList.toggle('hidden', !user.demo);
   element('editBudget').classList.toggle('hidden', user.demo && !user.guest);
+  element('editAllocationBudget').disabled = !canEditAllocations();
+  element('addBudgetCategory').disabled = !canEditAllocations();
+  element('addClaimCategory').classList.toggle('hidden', !canEditAllocations());
   element('sampleTools').classList.toggle('hidden', !user.demo);
   element('logoutButton').textContent = user.guest ? 'Leave demo' : 'Log out';
-  element('aiParse').disabled = user.guest;
-  element('scannerMode').textContent = user.guest
-    ? 'The demo uses local receipt parsing. Live Groq extraction is available for signed-in accounts when configured.'
-    : 'Local parsing works without external services.';
+  element('aiParse').disabled = !state.aiAvailable;
+  for (const label of ['imageAiLabel', 'claimImageAiLabel']) element(label).classList.toggle('hidden', !state.aiAvailable);
+  element('scannerMode').textContent = state.aiAvailable
+    ? 'Groq receives the receipt text when you choose AI assistance.'
+    : 'Image OCR and text parsing are available locally. Groq requires a configured personal workspace.';
   showView(appView);
   setSection('overview');
   element('welcomeTitle').focus({ preventScroll: true });
@@ -239,6 +338,8 @@ async function loadWorkspace(user) {
   state.budgetPaise = data.budgetPaise;
   state.database = data.database;
   state.categoryLimits = data.categoryLimits;
+  state.categorySettings = data.categorySettings;
+  state.aiAvailable = data.aiAvailable;
 }
 
 let openingDemo;
@@ -300,7 +401,11 @@ async function showRoute() {
 }
 
 function resetWorkspaceInputs() {
+  scanVersion += 1;
   element('receiptText').value = '';
+  element('receiptImage').value = '';
+  element('receiptScanStatus').textContent = '';
+  element('receiptScanProgress').classList.add('hidden');
   element('extractionStatus').textContent = 'Waiting';
   element('extractionStatus').className = 'status-label neutral';
   element('useReceipt').classList.add('hidden');
@@ -364,6 +469,8 @@ element('resetDemo').addEventListener('click', async () => {
     const result = await api('/api/transactions', { method: 'DELETE' });
     state.transactions = result.transactions;
     state.budgetPaise = result.budgetPaise;
+    state.categoryLimits = result.categoryLimits;
+    state.categorySettings = result.categorySettings;
     render();
     showToast('Sample claims restored.');
   } catch (error) {
@@ -373,6 +480,7 @@ element('resetDemo').addEventListener('click', async () => {
 
 element('claimForm').addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (scanInProgress && activeScan === 'claim') return;
   const button = event.submitter;
   button.disabled = true;
   const data = {
@@ -438,7 +546,7 @@ element('runSampleCsv').addEventListener('click', async (event) => {
     'Sample Duplicate,' + reference + ',1250.25,2026-12-05,Travel,2026-12-05,1250.25,Reused reference',
     'Sample Stationery,' + reference + '-DATE,350.75,2026-12-05,Supplies,2026-12-04,350.75,Receipt date mismatch',
     'Sample Cafe,' + reference + '-AMOUNT,200.50,2026-12-05,Meals,2026-12-05,199.50,Receipt amount mismatch',
-    'Sample Catering,' + reference + '-CAP,' + (mealsCap + 1) + ',2026-12-05,Meals,,,Category cap exceeded',
+    'Sample Catering,' + reference + '-CAP,' + (mealsCap + 1).toFixed(2) + ',2026-12-05,Meals,,,Category cap exceeded',
   ].join('\n');
   try {
     const transactions = await importClaimsCsv(input);
@@ -462,11 +570,12 @@ function showClaimLimits() {
 }
 element('claimCategory').addEventListener('change', showClaimLimits);
 
-element('editBudget').addEventListener('click', () => {
+function openBudget() {
   element('budgetAmount').value = (state.budgetPaise / 100).toFixed(2);
   showError('budgetError');
   element('budgetDialog').showModal();
-});
+}
+for (const id of ['editBudget', 'editAllocationBudget']) element(id).addEventListener('click', openBudget);
 element('closeBudget').addEventListener('click', () => element('budgetDialog').close());
 element('budgetForm').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -494,7 +603,7 @@ document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-go]');
   if (target) setSection(target.dataset.go);
 });
-for (const id of ['newClaimTop', 'newClaimButton']) element(id).addEventListener('click', openClaim);
+for (const id of ['newClaimTop', 'newClaimButton']) element(id).addEventListener('click', () => openClaim());
 for (const id of ['closeDialog', 'cancelDialog']) element(id).addEventListener('click', closeClaim);
 for (const id of ['exportTop', 'exportReport']) element(id).addEventListener('click', exportCsv);
 element('transactionSearch').addEventListener('input', renderTables);
@@ -503,24 +612,194 @@ element('categoryFilter').addEventListener('change', renderTables);
 element('localParse').addEventListener('click', () => {
   const text = element('receiptText').value.trim();
   if (!text) return showToast('Paste receipt text first.', 'warning');
-  showExtraction(parseLocal(text), 'Ready');
+  showExtraction(ReceiptCapture.parseText(text), 'Local text');
   showToast('Local receipt parser completed.');
 });
 element('aiParse').addEventListener('click', aiParse);
-element('sampleReceipt').addEventListener('click', () => {
-  element('receiptText').value = 'METRO RAIL\nDate: 2026-12-05\nAmount: ₹420.00\nUPI Ref: 6205103312';
-  element('receiptText').focus();
-});
 element('useReceipt').addEventListener('click', () => {
-  const fields = state.receipt;
-  if (!fields) return;
-  element('claimForm').reset();
-  element('claimMerchant').value = fields.merchant || '';
-  element('claimReference').value = fields.reference || '';
-  element('claimReceiptDate').value = fields.date || '';
-  element('claimReceiptAmount').value = fields.amount || '';
-  if (Object.hasOwn(state.categoryLimits, fields.category)) element('claimCategory').value = fields.category;
-  openClaim();
+  if (state.receipt) openClaim(state.receipt);
+});
+
+function canEditAllocations() {
+  return Boolean(state.user && (!state.user.demo || state.user.guest));
+}
+
+const categoryEditor = { editing: '', fromClaim: false, conflict: '' };
+
+function openCategoryEditor(name = '') {
+  if (!canEditAllocations()) return;
+  const entry = Object.hasOwn(state.categorySettings, name) ? state.categorySettings[name] : null;
+  categoryEditor.editing = entry ? name : '';
+  categoryEditor.fromClaim = element('claimDialog').open;
+  categoryEditor.conflict = '';
+  element('categoryForm').reset();
+  element('categoryDialogTitle').textContent = entry ? 'Edit cap for ' + name : 'Add expense area';
+  element('categoryName').value = entry ? name : '';
+  element('categoryName').readOnly = Boolean(entry);
+  element('categoryCap').value = entry ? (entry.limitPaise / 100).toFixed(2) : '';
+  element('categoryDescription').value = entry?.description || '';
+  element('categoryDescription').readOnly = Boolean(entry);
+  element('categoryAiLabel').classList.toggle('hidden', !state.aiAvailable || Boolean(entry));
+  element('useMatchedCategory').classList.add('hidden');
+  element('categoryHelp').textContent = entry
+    ? 'Approved spending already recorded in this area sets the minimum cap.'
+    : 'Choose a distinct area. For example, Car and Auto fares belong under Travel.';
+  showError('categoryError');
+  element('categoryDialog').showModal();
+}
+
+for (const id of ['addBudgetCategory', 'addClaimCategory']) {
+  element(id).addEventListener('click', () => openCategoryEditor());
+}
+element('allocationGrid').addEventListener('click', (event) => {
+  const action = event.target.closest('[data-edit-category]');
+  if (action) openCategoryEditor(action.dataset.editCategory);
+});
+element('closeCategory').addEventListener('click', () => element('categoryDialog').close());
+element('useMatchedCategory').addEventListener('click', () => {
+  const match = categoryEditor.conflict;
+  element('categoryDialog').close();
+  if (categoryEditor.fromClaim && element('claimDialog').open) {
+    element('claimCategory').value = match;
+    showClaimLimits();
+  } else {
+    openCategoryEditor(match);
+  }
+});
+element('categoryForm').addEventListener('input', () => {
+  categoryEditor.conflict = '';
+  element('useMatchedCategory').classList.add('hidden');
+  showError('categoryError');
+});
+element('categoryForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  const editing = Boolean(categoryEditor.editing);
+  const fields = {
+    name: element('categoryName').value, limit: element('categoryCap').value,
+    description: element('categoryDescription').value, useAi: !editing && state.aiAvailable && element('categoryAi').checked,
+  };
+  button.disabled = true;
+  button.textContent = editing ? 'Saving…' : 'Checking overlap…';
+  element('useMatchedCategory').classList.add('hidden');
+  showError('categoryError');
+  try {
+    const result = await api('/api/workspace/categories', { method: editing ? 'PATCH' : 'POST', body: fields });
+    state.categoryLimits = result.categoryLimits;
+    state.categorySettings = result.categorySettings;
+    element('categoryDialog').close();
+    render();
+    if (categoryEditor.fromClaim && element('claimDialog').open) {
+      element('claimCategory').value = result.name;
+      showClaimLimits();
+    }
+    const checks = result.check === 'ai' ? ' · local and AI overlap checks passed'
+      : result.check === 'fallback' ? ' · local checks passed (Groq unavailable)' : '';
+    showToast((editing ? 'Category cap saved' : 'Expense area added') + checks);
+  } catch (error) {
+    if (error.existingCategory) {
+      categoryEditor.conflict = error.existingCategory;
+      element('useMatchedCategory').textContent = 'Use ' + error.existingCategory;
+      element('useMatchedCategory').classList.remove('hidden');
+    }
+    showError('categoryError', (error.match === 'ai' ? 'AI overlap check. ' : '') + error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Save expense area';
+  }
+});
+
+function fillBlankReceiptFields(fields) {
+  const targets = {
+    claimMerchant: fields.merchant, claimReference: fields.reference, claimAmount: fields.amount,
+    claimReceiptDate: fields.date, claimReceiptAmount: fields.amount,
+  };
+  for (const [id, value] of Object.entries(targets)) {
+    if (!element(id).value.trim() && value) element(id).value = value;
+  }
+}
+
+let scanVersion = 0;
+let scanInProgress = false;
+let activeScan = '';
+
+async function scanReceipt(image, source) {
+  if (!image || scanInProgress) return;
+  const claim = source === 'claim';
+  const status = element(claim ? 'claimScanStatus' : 'receiptScanStatus');
+  const progress = element(claim ? 'claimScanProgress' : 'receiptScanProgress');
+  const useAi = state.aiAvailable && element(claim ? 'claimImageAi' : 'imageAi').checked;
+  const version = ++scanVersion;
+  const isCurrent = () => version === scanVersion && (!claim || element('claimDialog').open);
+  scanInProgress = true;
+  activeScan = source;
+  const controls = ['receiptImage', 'claimImage', 'sampleReceipt'].map(element);
+  controls.forEach((control) => { control.disabled = true; });
+  const submit = element('claimForm').querySelector('button[type="submit"]');
+  if (claim) submit.disabled = true;
+  progress.value = 0;
+  progress.classList.remove('hidden');
+  status.textContent = 'Starting the image scanner…';
+  try {
+    const { text, fields: localFields } = await ReceiptCapture.scan(image, ({ status: stage, progress: part }) => {
+      if (!isCurrent()) return;
+      const reading = stage === 'recognizing text';
+      progress.value = reading ? Math.round(34 + 64 * part) : Math.max(progress.value, Math.round(30 * part));
+      status.textContent = reading ? 'Reading receipt text… ' + Math.round(part * 100) + '%' : 'Preparing the receipt scanner…';
+    });
+    if (!isCurrent()) return;
+
+    let fields = localFields;
+    let label = 'Image OCR';
+    if (useAi) {
+      status.textContent = 'Checking for missing fields with Groq…';
+      try {
+        const result = await api('/api/receipt-intelligence', { method: 'POST', body: { text: text.slice(0, 12000) } });
+        if (result.available) {
+          fields = ReceiptCapture.mergeFields(fields, result.fields);
+          label = 'OCR + AI';
+        } else {
+          label = 'Local OCR (Groq unavailable)';
+        }
+      } catch {
+        label = 'Local OCR (Groq unavailable)';
+      }
+    }
+    if (!isCurrent()) return;
+
+    progress.value = 100;
+    if (claim) {
+      fillBlankReceiptFields(fields);
+      status.textContent = label + ' filled blank receipt and claim fields. Check the claim date and amount before saving.';
+    } else {
+      element('receiptText').value = text;
+      showExtraction(fields, label);
+      status.textContent = label + ' complete. Review the fields or open a prefilled claim.';
+    }
+  } catch (error) {
+    if (isCurrent()) status.textContent = error.message || 'The image could not be read. Try a sharper image.';
+  } finally {
+    if (isCurrent()) progress.classList.add('hidden');
+    if (claim) submit.disabled = false;
+    activeScan = '';
+    scanInProgress = false;
+    controls.forEach((control) => { control.disabled = false; });
+  }
+}
+
+element('receiptImage').addEventListener('change', (event) => {
+  const image = event.target.files[0];
+  event.target.value = '';
+  scanReceipt(image, 'scanner');
+});
+element('claimImage').addEventListener('change', (event) => {
+  const image = event.target.files[0];
+  event.target.value = '';
+  scanReceipt(image, 'claim');
+});
+element('sampleReceipt').addEventListener('click', () => scanReceipt(ReceiptCapture.sampleImage(), 'scanner'));
+element('claimDialog').addEventListener('close', () => {
+  if (activeScan === 'claim') scanVersion += 1;
 });
 window.addEventListener('hashchange', showRoute);
 showRoute();

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/finishes.css" />
   <link rel="stylesheet" href="/landing.css" />
   <link rel="stylesheet" href="/walkthrough.css" />
+  <link rel="stylesheet" href="/expense-tools.css" />
 </head>
 <body>
   <div id="landingView" class="landing-view">
@@ -247,6 +248,7 @@
       <nav id="mainNav">
         <button class="nav-item active" data-section="overview" aria-current="page"><span class="nav-icon">⌂</span>Overview</button>
         <button class="nav-item" data-section="transactions"><span class="nav-icon">↗</span>Transactions <b id="transactionBadge">0</b></button>
+        <button class="nav-item" data-section="allocation"><span class="nav-icon">◫</span>Budget allocation</button>
         <button class="nav-item" data-section="scanner"><span class="nav-icon">✦</span>Receipt intelligence</button>
         <button class="nav-item" data-section="radar"><span class="nav-icon">◎</span>Audit radar</button>
         <button class="nav-item" data-section="vault"><span class="nav-icon">◇</span>Disputed vault <b id="vaultBadge">0</b></button>
@@ -301,18 +303,59 @@
 
       <section id="transactionsSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">CLAIM LEDGER</p><h2>Transactions</h2><p class="muted">Every row is checked before it touches your approved balance.</p></div><div class="heading-actions"><label class="secondary-button import-label">⇧ Import CSV<input id="csvInput" type="file" accept=".csv,text/csv" hidden /></label><button id="newClaimButton" class="primary-button">+ New claim</button></div></div><div class="filter-row"><div class="search-box">⌕<input id="transactionSearch" placeholder="Search merchant, reference or claim" /></div><select id="statusFilter"><option value="all">All statuses</option><option value="approved">Approved</option><option value="disputed">In dispute</option></select><select id="categoryFilter"><option value="all">All categories</option></select></div><div class="surface-card table-card"><div class="table-wrap"><table><thead><tr><th>Claim / date</th><th>Merchant</th><th>Category</th><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody id="transactionsTable"></tbody></table></div></div></section>
 
-      <section id="scannerSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">OPTIONAL AI LAYER</p><h2>Receipt intelligence</h2><p class="muted">Extract fields faster. Financial rules remain deterministic and final.</p></div><div class="ai-chip">✦ Groq-ready · server-side</div></div><div class="scanner-grid"><article class="surface-card scanner-input"><div class="scanner-header"><div class="scanner-icon">✦</div><div><h3>Analyze receipt text</h3><p>Paste OCR text or a receipt note. No image leaves this browser.</p></div></div><textarea id="receiptText" aria-label="Receipt text" rows="10" placeholder="Example:\nMETRO RAIL\nDate: 2026-12-05\nAmount: ₹420.00\nUPI Ref: 6205103312"></textarea><div class="scanner-actions"><button id="sampleReceipt" type="button" class="secondary-button">Load sample receipt</button><button id="localParse" class="secondary-button">Parse locally</button><button id="aiParse" type="button" class="primary-button">Ask Groq ✦</button></div><p id="scannerMode" class="form-note">Local parsing works without external services.</p></article><article class="surface-card extraction-card"><div class="card-heading"><div><p class="eyebrow">EXTRACTION PREVIEW</p><h3>Candidate fields</h3></div><span id="extractionStatus" class="status-label neutral">Waiting</span></div><div id="extractedFields" class="extracted-fields"><div class="empty-state">Run a local parse or optional AI analysis to see candidate fields here.</div></div><button id="useReceipt" class="secondary-button hidden" type="button">Use fields in a claim</button><div class="guardrail"><span>✓</span><div><strong>Guardrail active</strong><p>Extracted values never approve or override a claim. Submit through the audit engine to verify them.</p></div></div></article></div></section>
+      <section id="scannerSection" class="page-section">
+        <div class="page-heading">
+          <div><h2>Receipt intelligence</h2><p class="muted">Read a receipt image or paste text to fill in an editable claim.</p></div>
+        </div>
+        <div class="scanner-grid">
+          <article class="surface-card scanner-input">
+            <div class="receipt-upload">
+              <h3>Scan a receipt</h3>
+              <p>PNG, JPEG or WebP, up to 10 MB. Images are read in your browser.</p>
+              <label class="receipt-file-label">Receipt image<input id="receiptImage" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <label id="imageAiLabel" class="receipt-check hidden"><input id="imageAi" type="checkbox" /> Send scanned text to Groq for help finding missing fields</label>
+              <button id="sampleReceipt" type="button" class="secondary-button">Scan sample image</button>
+              <p id="receiptScanStatus" class="scan-status" role="status"></p>
+              <progress id="receiptScanProgress" class="scan-progress hidden" max="100" aria-label="Receipt scan progress"></progress>
+            </div>
+            <details id="receiptTextPanel" class="receipt-text-panel">
+              <summary>View or paste receipt text</summary>
+              <textarea id="receiptText" aria-label="Receipt text" rows="7" placeholder="Paste receipt text here"></textarea>
+              <div class="scanner-actions"><button id="localParse" type="button" class="secondary-button">Parse text locally</button><button id="aiParse" type="button" class="secondary-button">Find fields with Groq</button></div>
+              <p id="scannerMode" class="form-note">Local parsing works without external services.</p>
+            </details>
+          </article>
+          <article class="surface-card extraction-card">
+            <div class="card-heading"><h3>Detected receipt fields</h3><span id="extractionStatus" class="status-label neutral">Waiting</span></div>
+            <div id="extractedFields" class="extracted-fields"><div class="empty-state">Scan an image or paste text to see the detected fields.</div></div>
+            <button id="useReceipt" class="primary-button hidden" type="button">Open prefilled claim</button>
+            <div class="guardrail"><span>✓</span><div><strong>Review the detected fields</strong><p>Confirm the values before saving. The audit runs when you submit the claim.</p></div></div>
+          </article>
+        </div>
+      </section>
 
       <section id="radarSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">DETERMINISTIC MONITORING</p><h2>Audit radar</h2><p class="muted">A transparent view of every signal raised by the rules engine.</p></div><div class="audit-state"><span class="status-dot green"></span> Engine online</div></div><div class="radar-layout"><article class="surface-card radar-large-card"><div class="radar-large"><div class="radar-grid-line horizontal"></div><div class="radar-grid-line vertical"></div><div class="radar-sweep"></div><div class="radar-ring ring-a"></div><div class="radar-ring ring-b"></div><div class="radar-ring ring-c"></div><div class="radar-blips" aria-hidden="true"></div><div class="radar-center">Z<span>audit</span></div></div><div class="radar-key"><span><i class="key-dot orange-dot"></i> Flagged</span><span><i class="key-dot red-dot"></i> Several checks failed</span></div></article><article class="surface-card signal-list-card"><div class="card-heading"><div><p class="eyebrow">EXPLAINABLE SIGNALS</p><h3>What needs attention</h3></div><button class="quiet-button" data-go="vault" type="button">Open vault <span id="signalCountLabel" class="count-label">0</span></button></div><div id="signalList" class="signal-list"></div></article></div></section>
 
       <section id="vaultSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">QUARANTINED CLAIMS</p><h2>Disputed vault</h2><p class="muted">Claims here never reduce the approved budget until they pass review.</p></div><div class="vault-total"><span id="vaultTotal">₹0</span><small>protected from balance</small></div></div><div id="vaultGrid" class="vault-grid"></div></section>
 
       <section id="reportsSection" class="page-section"><div class="page-heading"><div><p class="eyebrow">EXPORTABLE CONTROL</p><h2>Reports</h2><p class="muted">A concise audit trail for your competition demo and review panel.</p></div><button id="exportReport" class="primary-button">⇩ Export CSV</button></div><div class="report-grid"><article class="surface-card report-highlight"><p class="eyebrow">APPROVAL RATE</p><div id="approvalRate" class="report-number">0%</div><p>of submitted claims currently pass every deterministic check.</p><div class="progress-track"><span id="approvalProgress"></span></div></article><article class="surface-card report-highlight"><p class="eyebrow">PROTECTED VALUE</p><div id="protectedValue" class="report-number">₹0</div><p>disputed paise held outside approved balances.</p><div class="shield-illustration">◇</div></article><article class="surface-card"><div class="card-heading"><div><p class="eyebrow">CATEGORY HEALTH</p><h3>Budget utilization</h3></div></div><div id="reportCategories" class="report-categories"></div></article></div><article class="surface-card table-card report-table"><div class="card-heading"><div><p class="eyebrow">AUDIT HISTORY</p><h3>Submission log</h3></div></div><div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Claim</th><th>Result</th><th>Reason count</th></tr></thead><tbody id="reportTable"></tbody></table></div></article></section>
+      <section id="allocationSection" class="page-section">
+        <div class="page-heading">
+          <div><h2>Budget allocation</h2><p class="muted">Set spending caps for each expense area. The workspace budget is shared across all areas.</p></div>
+          <div class="heading-actions">
+            <button id="editAllocationBudget" type="button" class="secondary-button">Edit total budget</button>
+            <button id="addBudgetCategory" type="button" class="primary-button">Add expense area</button>
+          </div>
+        </div>
+        <div class="surface-card allocation-summary"><span>Workspace total</span><strong id="allocationTotal">₹0</strong><span id="allocationRemaining"></span></div>
+        <div id="allocationGrid" class="allocation-grid"></div>
+        <p class="form-note">Use an existing area for related expenses. A cap of zero holds all new claims in that area for review.</p>
+      </section>
       <section id="rulesSection" class="page-section">
         <div class="page-heading"><div><p class="eyebrow">DECISION CRITERIA</p><h2>Audit rules</h2><p class="muted">A failed check sends the entire claim to the Disputed Vault. Approved amounts use exact integer paise.</p></div></div>
         <div class="rules-layout">
           <article class="surface-card rules-panel"><h3>Claim checks</h3><dl data-rule-list></dl><p class="rules-note">Malformed entries are rejected before audit. Receipt details are optional, and a match does not confirm that a payment settled.</p></article>
-          <article class="surface-card rules-panel rules-caps"><h3>Category limits</h3><dl data-category-caps></dl><p id="rulesBudget" class="rules-note"></p></article>
+          <article class="surface-card rules-panel rules-caps"><h3>Your expense area limits</h3><dl id="workspaceRuleCaps"></dl><p id="rulesBudget" class="rules-note"></p><button type="button" class="quiet-button" data-go="allocation">Manage budget allocation</button></article>
         </div>
       </section>
     </main>
@@ -330,10 +373,49 @@
     </form>
   </dialog>
 
-  <dialog id="claimDialog" class="claim-dialog"><form id="claimForm" method="dialog"><div class="dialog-header"><div><p class="eyebrow">NEW SUBMISSION</p><h2>Add a claim</h2></div><button type="button" class="close-button" id="closeDialog">×</button></div><div class="form-grid"><label>Merchant<input id="claimMerchant" required placeholder="e.g. Metro Rail" /></label><label>Reference<input id="claimReference" required placeholder="UPI / bank reference" /></label><label>Amount (₹)<input id="claimAmount" required inputmode="decimal" placeholder="0.00" /></label><label>Category<select id="claimCategory"><option>Travel</option><option>Meals</option><option>Supplies</option><option>Software</option><option>Wellness</option><option>Other</option></select></label><label>Claim date<input id="claimDate" type="date" required /></label><label>Receipt date<input id="claimReceiptDate" type="date" /></label><label>Receipt amount (₹)<input id="claimReceiptAmount" inputmode="decimal" placeholder="Optional" /></label><label>Receipt note<input id="claimNote" placeholder="Optional context" /></label></div><p id="claimLimits" class="form-note"></p><div class="rule-preview"><span>✓</span><div><strong>Pre-flight audit</strong><p>Duplicate references, date mismatches, receipt totals and budget limits are checked automatically.</p></div></div><p id="claimError" class="auth-error hidden" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialog">Cancel</button><button class="primary-button" type="submit">Run audit & save</button></div></form></dialog>
+  <dialog id="claimDialog" class="claim-dialog">
+    <form id="claimForm" method="dialog">
+      <div class="dialog-header"><h2>Add a claim</h2><button type="button" class="close-button" id="closeDialog" aria-label="Close claim">×</button></div>
+      <div class="receipt-upload claim-upload">
+        <label class="receipt-file-label">Receipt image (optional)<input id="claimImage" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+        <label id="claimImageAiLabel" class="receipt-check hidden"><input id="claimImageAi" type="checkbox" /> Send scanned text to Groq to find missing fields</label>
+        <p id="claimScanStatus" class="scan-status" role="status">A scan fills blank fields for you to review.</p>
+        <progress id="claimScanProgress" class="scan-progress hidden" max="100" aria-label="Claim receipt scan progress"></progress>
+      </div>
+      <div class="form-grid">
+        <label>Merchant<input id="claimMerchant" required placeholder="e.g. Metro Rail" maxlength="120" /></label>
+        <label>Reference<input id="claimReference" required placeholder="UPI / bank reference" maxlength="128" /></label>
+        <label>Amount (₹)<input id="claimAmount" required inputmode="decimal" placeholder="0.00" /></label>
+        <div class="claim-area-control"><label>Expense area<select id="claimCategory"></select></label><button id="addClaimCategory" class="quiet-button" type="button">Add an expense area</button></div>
+        <label>Claim date<input id="claimDate" type="date" required /></label>
+        <label>Receipt date<input id="claimReceiptDate" type="date" /></label>
+        <label>Receipt amount (₹)<input id="claimReceiptAmount" inputmode="decimal" placeholder="Optional" /></label>
+        <label>Receipt note<input id="claimNote" placeholder="e.g. Auto fare under Travel" maxlength="500" /></label>
+      </div>
+      <p id="claimLimits" class="form-note"></p>
+      <p id="claimError" class="auth-error hidden" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialog">Cancel</button><button class="primary-button" type="submit">Run audit &amp; save</button></div>
+    </form>
+  </dialog>
+  <dialog id="categoryDialog" class="claim-dialog category-dialog">
+    <form id="categoryForm">
+      <div class="dialog-header"><h2 id="categoryDialogTitle">Add expense area</h2><button type="button" id="closeCategory" class="close-button" aria-label="Close expense area settings">×</button></div>
+      <label>Expense area name<input id="categoryName" required minlength="2" maxlength="40" placeholder="e.g. Event publicity" /></label>
+      <label>Category cap (₹)<input id="categoryCap" required inputmode="decimal" maxlength="20" placeholder="10,000.00" /></label>
+      <label>What belongs here? (optional)<input id="categoryDescription" maxlength="160" placeholder="e.g. Posters, flyers and digital promotions" /></label>
+      <label id="categoryAiLabel" class="receipt-check hidden"><input id="categoryAi" type="checkbox" checked /> Compare this name and description with my saved expense areas using Groq</label>
+      <p id="categoryHelp" class="form-note">One budget per type of spending. For example, Car and Auto fares belong under Travel.</p>
+      <p id="categoryError" class="auth-error hidden" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="useMatchedCategory" class="secondary-button hidden" type="button">Use existing area</button>
+        <button class="primary-button" type="submit">Save expense area</button>
+      </div>
+    </form>
+  </dialog>
   <script src="/appearance.js"></script>
   <script src="/landing.js"></script>
   <script src="/csv.js"></script>
+  <script src="/receipts.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
