@@ -1,4 +1,4 @@
-const { clientAddress, limit, reserveAi, protect } = require('./lib/security');
+const { clientAddress, limit, reserveAi, protect, reservedKey, parsePayload, validEmail } = require('./lib/security');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -60,6 +60,9 @@ async function startSession(request, response, user, status = 200) {
 async function requireUser(request, response) { const user = await currentUser(request); if (!user) { sendJson(response, 401, { error: 'Authentication required' }); return null; } return user; }
 
 function readBody(request) {
+  const type = (request.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (type !== 'application/json') throw badRequest('Expected JSON.', 415);
+  if (Number(request.headers['content-length']) > 1_000_000) throw badRequest('Request too large.', 413);
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -77,7 +80,7 @@ function readBody(request) {
     request.on('end', () => {
       if (size > 1_000_000) return;
       const body = Buffer.concat(chunks).toString('utf8');
-      try { resolve(body ? JSON.parse(body) : {}); } catch { reject(badRequest('Invalid JSON.')); }
+      try { resolve(parsePayload(body)); } catch { reject(badRequest('Invalid JSON object.')); }
     });
     request.on('error', reject);
   });
@@ -127,7 +130,7 @@ async function receiptScan(image, settings) {
 function serveStatic(request, response, pathname) {
   const requested = pathname === '/' ? '/index.html' : pathname;
   const filePath = path.normalize(path.join(PUBLIC_DIR, requested));
-  if (!filePath.startsWith(PUBLIC_DIR)) return sendJson(response, 403, { error: 'Forbidden' });
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) return sendJson(response, 403, { error: 'Forbidden' });
   fs.readFile(filePath, (error, content) => {
     if (error) return sendJson(response, 404, { error: 'Not found' });
     const ext = path.extname(filePath);
@@ -223,6 +226,7 @@ function categoryDefinitions(settings) {
 async function saveCategory(user, input, editing) {
   if (user.demo && !user.guest) throw badRequest('Open a guest or personal workspace to edit allocations.', 403);
   const name = readText(input?.name, 40);
+  if (reservedKey(name)) throw badRequest('Choose another expense area name.');
   const description = readText(input?.description, 160);
   const limitPaise = typeof input?.limit === 'string' ? parseAmountToPaise(input.limit) : NaN;
   if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &/()_+.'-]{1,39}$/u.test(name) || description.length > 160) {
@@ -291,11 +295,13 @@ async function handleApi(request, response, pathname) {
     const payload = await readBody(request);
     const email = readText(payload?.email, 254).toLowerCase();
     const password = typeof payload?.password === 'string' ? payload.password : '';
-    if (!email || !password || password.length > 128) throw badRequest('Invalid email or password.', 401);
+    if (!email || email.length > 254 || !password || password.length > 128) throw badRequest('Invalid email or password.', 401);
     await limit('login-email', email, 10, 900);
     const user = await db.findUserByEmail(email);
     const candidate = db.passwordHash(password, user?.salt || 'zero-leak-invalid-user-salt');
-    if (!user || user.demo || !crypto.timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(user.passwordHash, 'hex'))) {
+    const expected = user ? Buffer.from(user.passwordHash, 'hex') : Buffer.alloc(64);
+    const matches = expected.length === 64 && crypto.timingSafeEqual(Buffer.from(candidate, 'hex'), expected);
+    if (!matches || !user || user.demo) {
       throw badRequest('Invalid email or password.', 401);
     }
     return startSession(request, response, user);
@@ -305,10 +311,10 @@ async function handleApi(request, response, pathname) {
     await limit('signup', clientAddress(request), 8, 3600);
     if (sessionCookieName(request) === 'zero_leak_demo') throw badRequest('Create your account from the landing page.');
     const payload = await readBody(request);
-    const name = readText(payload?.name, 80);
+    const name = readText(payload?.name, 80).normalize('NFC');
     const email = readText(payload?.email, 254).toLowerCase();
     const password = typeof payload?.password === 'string' ? payload.password : '';
-    if (!name || name.length > 80 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!name || name.length > 80 || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name) || !validEmail(email)) {
       throw badRequest('Enter a valid name and email address.');
     }
     if (password.length < 8 || password.length > 128) throw badRequest('Use a password with 8–128 characters.');
@@ -392,9 +398,15 @@ async function handleApi(request, response, pathname) {
   return sendJson(response, 404, { error: 'Not found' });
 }
 
-const server = http.createServer(async (request, response) => {
+const server = http.createServer({
+  insecureHTTPParser: false, maxHeaderSize: 16384, headersTimeout: 10000, requestTimeout: 30000,
+}, async (request, response) => {
   protect(response);
   try {
+    if (!request.url.startsWith('/') || request.url.startsWith('//') || request.url.includes('\\') ||
+        (request.headers['transfer-encoding'] && request.headers['content-length'] !== undefined)) {
+      throw badRequest('Invalid request.');
+    }
     const url = new URL(request.url, 'http://localhost');
     if (request.method === 'GET' && url.pathname.startsWith('/ocr-assets/')) {
       return serveOcrAsset(url.pathname, response);
@@ -406,8 +418,8 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, { rules: RULES, categoryLimits: CATEGORY_LIMITS });
     }
     if (url.pathname.startsWith('/api/')) {
-      response.setHeader('Cache-Control', 'no-store');
-      if (request.method !== 'GET' && request.headers['sec-fetch-site'] === 'cross-site') {
+      const site = request.headers['sec-fetch-site'];
+      if (request.method !== 'GET' && site && site !== 'same-origin') {
         throw badRequest('This request must come from ZERO LEAK.', 403);
       }
       await ensureDatabaseReady();
