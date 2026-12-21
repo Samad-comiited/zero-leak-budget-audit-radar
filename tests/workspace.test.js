@@ -77,8 +77,16 @@ test('personal claims and budgets persist separately from the sample and other a
   assert.equal((await another('/api/auth/register', 'POST', { ...newAccount, email: 'second@example.test' })).status, 201);
   assert.deepEqual((await another('/api/transactions')).body.transactions, []);
   const demo = client();
-  assert.equal((await demo('/api/auth/login', 'POST', { email: 'demo@zeroleak.local', password: 'ZeroLeak@123' })).status, 200);
-  assert.equal((await demo('/api/transactions')).body.transactions.length, 6);
+  const db = require('../lib/db');
+  const legacy = { id: 'user_demo_aisha', demo: true, guest: false, salt: 'old-demo' };
+  legacy.passwordHash = db.passwordHash('retired-account', legacy.salt);
+  const legacyLogin = context.mock.method(db, 'findUserByEmail', async () => legacy);
+  assert.equal((await demo('/api/auth/login', 'POST', { email: 'demo@zeroleak.local', password: 'retired-account' })).status, 401);
+  legacyLogin.mock.restore();
+  const legacySession = context.mock.method(db, 'sessionUser', async () => legacy);
+  assert.equal((await personal('/api/transactions')).status, 401);
+  legacySession.mock.restore();
+  assert.equal((await demo('/api/transactions')).status, 401);
 
   const scenarioResponse = await another('/api/demo/scenarios');
   const scenarios = new Map(scenarioResponse.body.scenarios.map((scenario) => [scenario.key, scenario]));
@@ -93,6 +101,10 @@ test('personal claims and budgets persist separately from the sample and other a
   const openGuest = await personal('/api/auth/demo', 'POST', undefined, true);
   assert.equal(openGuest.status, 201);
   assert.equal(openGuest.body.user.guest, true);
+  const overLimit = await personal('/api/transactions/import', 'POST', {
+    claims: Array(195).fill(claim),
+  }, true);
+  assert.equal(overLimit.status, 409);
   assert.equal((await personal('/api/transactions', 'GET', undefined, true)).body.transactions.length, 6);
   assert.equal((await personal('/api/transactions', 'POST', claim, true)).body.transaction.status, 'approved');
   assert.equal((await personal('/api/workspace/budget', 'PATCH', { budget: '39999.50' }, true)).status, 200);
@@ -150,6 +162,11 @@ test('personal claims and budgets persist separately from the sample and other a
   delete process.env.GROQ_API_KEY;
 
   const language = await fetch(origin + '/ocr-assets/eng.traineddata.gz');
+  assert.match(language.headers.get('content-security-policy'), /wasm-unsafe-eval/);
+  const home = await fetch(origin + '/');
+  assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(home.headers.get('x-frame-options'), 'DENY');
+  await home.text();
   assert.equal(language.ok, true);
   assert.ok((await language.arrayBuffer()).byteLength > 1000000);
 });

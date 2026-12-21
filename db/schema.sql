@@ -34,3 +34,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE INDEX IF NOT EXISTS transactions_user_created_idx ON transactions(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS request_limits (
+  bucket text PRIMARY KEY,
+  ends_at timestamptz NOT NULL,
+  hits integer NOT NULL
+);
+CREATE INDEX IF NOT EXISTS request_limits_expiry ON request_limits (ends_at);

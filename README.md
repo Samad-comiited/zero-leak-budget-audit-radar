@@ -1,6 +1,6 @@
 # ZERO LEAK — Budget Audit Radar
 
-Competition-ready local website for transparent expense auditing. It includes a server-backed demo login, seeded claims, exact integer-paise accounting, CSV import/export, duplicate reference detection, receipt date and amount checks, category budget checks, an explainable disputed vault, a live audit radar, reports, local persistence, and an optional server-side Groq receipt extraction endpoint.
+Competition-ready local website for transparent expense auditing. It includes a private guest demo, seeded claims, exact integer-paise accounting, CSV import/export, duplicate reference detection, receipt date and amount checks, category budget checks, an explainable disputed vault, a live audit radar, reports, local persistence, and an optional server-side Groq receipt extraction endpoint.
 
 ## Run locally
 
@@ -14,16 +14,13 @@ npm start
 
 Open the landing page at `http://localhost:3000`. **Open full demo** starts a guest workspace with its own sample data and budget. Use its sample CSV, receipt parser, radar, vault, reports, and export, or enter your own test claims. **Try an audit example** runs an individual scenario through the same rules without saving a claim. **Create a workspace** starts a personal account with an empty ledger.
 
-Demo credentials:
-
-- Email: `demo@zeroleak.local`
-- Password: `ZeroLeak@123`
+Use **Open full demo** for isolated sample data. Shared demo sign-in is disabled.
 
 The server stores personal, guest, and legacy sample claims separately. Without `DATABASE_URL` it uses `data/transactions.json`. With PostgreSQL configured, the server initializes the schema for users, sessions, budgets, and claims. **Reset demo data** restores the current demo’s sample claims and budget. Login uses a salted scrypt hash and an HttpOnly session cookie.
 
 ## Deterministic audit rules
 
-The server converts claim amounts to integer paise and checks the payment reference, supplied receipt dates and amounts, expense area caps, and the workspace total budget. The approved balance changes only for approved claims. The disputed vault lists each rule a claim triggered. **Audit rules** shows the workspace's caps and checks.
+The server converts claim amounts to integer paise and checks the payment reference, required receipt dates and amounts, expense area caps, and the workspace total budget. The approved balance changes only for approved claims. The disputed vault lists each rule a claim triggered. **Audit rules** shows the workspace's caps and checks.
 
 ## Receipt images and autofill
 
@@ -61,5 +58,9 @@ With PostgreSQL configured, each account can sign in from another device and acc
 
 ## CSV import format
 
-Use `merchant,reference,amount,date,category` as headers. Add `receiptDate`, `receiptAmount`, or `note` as needed. Dates use `YYYY-MM-DD`. The server audits up to 250 rows per upload in CSV order. Download reports as CSV from the Reports screen or the top bar.
+Use `merchant,reference,amount,date,category` as headers. Include receiptDate and receiptAmount for approval. The note column is optional. Dates use `YYYY-MM-DD`. The server audits up to 250 rows per upload in CSV order. Download reports as CSV from the Reports screen or the top bar.
 
+
+## Deployment limits
+
+Configure DATABASE_URL on Vercel for shared counters and persistent workspaces. The local JSON mode uses process-local counters. Login allows 40 attempts per IP and 10 per email per 15 minutes. Registration allows 8 attempts and guest creation allows 12 per IP per hour. AI reservations across both features are limited to 20 per user and 300 globally per UTC day, including failed provider calls. Windows reset at fixed UTC boundaries. Guest ledgers hold 200 claims and personal ledgers hold 5,000. Missing receipt fields dispute new claims. Entered values do not prove receipt authenticity. Historical claims are unchanged.

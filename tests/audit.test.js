@@ -24,7 +24,7 @@ test('disputes duplicate references and does not affect approved balance', () =>
 
 test('disputes receipt date mismatch and category overspend', () => {
   const existing = { id: 'T-1', status: 'approved', category: 'Meals', amountPaise: 9100000, reference: 'A' };
-  const claim = auditTransaction({ id: 'T-2', date: '2026-12-04', receiptDate: '2026-12-03', merchant: 'Bistro', reference: 'B', amount: '5000', category: 'Meals' }, [existing]);
+  const claim = auditTransaction({ id: 'T-2', date: '2026-12-04', receiptDate: '2026-12-03', merchant: 'Bistro', reference: 'B', receiptAmount: '5000', amount: '5000', category: 'Meals' }, [existing]);
   assert.equal(claim.status, 'disputed');
   assert.equal(claim.auditReasons.length, 2);
 });

@@ -1,3 +1,4 @@
+const { clientAddress, limit, reserveAi, protect } = require('./lib/security');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,7 +28,8 @@ function sessionHash(request) {
 
 async function currentUser(request) {
   const hash = sessionHash(request);
-  return hash ? db.sessionUser(hash) : null;
+  const user = hash ? await db.sessionUser(hash) : null;
+  return user?.demo && !user.guest ? null : user;
 }
 
 function publicUser(user) {
@@ -41,7 +43,7 @@ function publicUser(user) {
 }
 
 function setSessionCookie(request, response, token, maxAge = SESSION_SECONDS) {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const secure = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production' ? '; Secure' : '';
   response.setHeader('Set-Cookie',
     sessionCookieName(request) + '=' + token + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + maxAge + secure);
 }
@@ -194,6 +196,8 @@ async function submitClaims(userId, inputs, batch) {
     throw badRequest('Provide between 1 and 250 claims.');
   }
   return db.editWorkspace(userId, (user, existing) => {
+    const cap = user.guest ? 200 : 5000;
+    if (existing.length + inputs.length > cap) throw badRequest('Workspace claim limit reached (' + cap + ').', 409);
     const claims = inputs.map((input, index) => readClaim(input, index, batch, user.categorySettings));
     const limits = categoryLimits(user.categorySettings);
     const ledger = [...existing];
@@ -233,6 +237,7 @@ async function saveCategory(user, input, editing) {
     const conflict = overlapWith(user.categorySettings, name);
     if (conflict) throw categoryConflict(conflict, 'local');
     if (input.useAi === true && process.env.GROQ_API_KEY && !user.demo) {
+      await reserveAi(user.id);
       let matched;
       try {
         matched = await compareExpenseAreas(user.categorySettings, { name, description });
@@ -271,6 +276,7 @@ async function handleApi(request, response, pathname) {
     if (sessionCookieName(request) !== 'zero_leak_demo') throw badRequest('Open the public demo from the landing page.');
     const guest = await currentUser(request);
     if (guest?.guest) return sendJson(response, 200, { authenticated: true, user: publicUser(guest) });
+    await limit('guest', clientAddress(request), 12, 3600);
     return await startSession(request, response, await db.createGuest(), 201);
   }
 
@@ -280,20 +286,23 @@ async function handleApi(request, response, pathname) {
   }
 
   if (method === 'POST' && pathname === '/api/auth/login') {
+    await limit('login-ip', clientAddress(request), 40, 900);
     if (sessionCookieName(request) === 'zero_leak_demo') throw badRequest('Sign in to open your personal workspace.');
     const payload = await readBody(request);
     const email = readText(payload?.email, 254).toLowerCase();
     const password = typeof payload?.password === 'string' ? payload.password : '';
     if (!email || !password || password.length > 128) throw badRequest('Invalid email or password.', 401);
+    await limit('login-email', email, 10, 900);
     const user = await db.findUserByEmail(email);
     const candidate = db.passwordHash(password, user?.salt || 'zero-leak-invalid-user-salt');
-    if (!user || !crypto.timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(user.passwordHash, 'hex'))) {
+    if (!user || user.demo || !crypto.timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(user.passwordHash, 'hex'))) {
       throw badRequest('Invalid email or password.', 401);
     }
     return startSession(request, response, user);
   }
 
   if (method === 'POST' && pathname === '/api/auth/register') {
+    await limit('signup', clientAddress(request), 8, 3600);
     if (sessionCookieName(request) === 'zero_leak_demo') throw badRequest('Create your account from the landing page.');
     const payload = await readBody(request);
     const name = readText(payload?.name, 80);
@@ -304,8 +313,9 @@ async function handleApi(request, response, pathname) {
     }
     if (password.length < 8 || password.length > 128) throw badRequest('Use a password with 8–128 characters.');
     const budget = readBudget(payload.budget);
+    if (email === 'demo@zeroleak.local') throw badRequest('Unable to create this workspace.', 409);
     const user = await db.createUser(email, name, password, budget);
-    if (!user) throw badRequest('An account already uses that email. Sign in instead.', 409);
+    if (!user) throw badRequest('Unable to create this workspace. Try signing in or use another email.', 409);
     return startSession(request, response, user, 201);
   }
 
@@ -322,6 +332,7 @@ async function handleApi(request, response, pathname) {
   if (method === 'POST' && pathname === '/api/receipts/scan') {
     if (user.demo || !process.env.GROQ_API_KEY) return sendJson(response, 200, { available: false });
     const image = readReceiptImage((await readBody(request))?.image);
+    await reserveAi(user.id);
     try {
       return sendJson(response, 200, await receiptScan(image, user.categorySettings));
     } catch {
@@ -382,6 +393,7 @@ async function handleApi(request, response, pathname) {
 }
 
 const server = http.createServer(async (request, response) => {
+  protect(response);
   try {
     const url = new URL(request.url, 'http://localhost');
     if (request.method === 'GET' && url.pathname.startsWith('/ocr-assets/')) {
@@ -394,6 +406,7 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, { rules: RULES, categoryLimits: CATEGORY_LIMITS });
     }
     if (url.pathname.startsWith('/api/')) {
+      response.setHeader('Cache-Control', 'no-store');
       if (request.method !== 'GET' && request.headers['sec-fetch-site'] === 'cross-site') {
         throw badRequest('This request must come from ZERO LEAK.', 403);
       }
@@ -403,6 +416,7 @@ const server = http.createServer(async (request, response) => {
     if (request.method !== 'GET') return sendJson(response, 405, { error: 'Method not allowed' });
     return serveStatic(request, response, url.pathname);
   } catch (error) {
+    if (error.retryAfter) response.setHeader('Retry-After', String(error.retryAfter));
     return sendJson(response, error.status || 500, {
       error: error.status ? error.message : 'The server could not complete this request.',
       existingCategory: error.existingCategory,
