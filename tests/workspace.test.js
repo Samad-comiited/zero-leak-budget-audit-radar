@@ -36,6 +36,9 @@ test('personal claims and budgets persist separately from the sample and other a
   }
 
   const personal = client();
+  const unsupported = await fetch(origin + '/api/auth/register', { method: 'POST', body: 'plain text' });
+  assert.equal(unsupported.status, 415);
+  await unsupported.text();
   assert.equal((await personal('/api/transactions')).status, 401);
   const newAccount = { email: 'rhea@example.test', name: 'Rhea', password: 'sample-pass123', budget: '500.75' };
   assert.equal((await personal('/api/auth/register', 'POST', newAccount)).status, 201);
